@@ -1,0 +1,25 @@
+# Fdb version 4
+["pdflatex"] 1785874296.7792 "/home/arthur/git/Artigos/Artigo_SBSeg___Escalabilidade_Blockchain___Padrão_SBC/sbseg.tex" "sbseg.pdf" "sbseg" 1785874297.03831 2
+  "/etc/texmf/web2c/texmf.cnf" 1776289668.24418 475 c0e671620eb5563b2130f56340a5fde8 ""
+  "/home/arthur/git/Artigos/Artigo_SBSeg___Escalabilidade_Blockchain___Padrão_SBC/sbseg.tex" 1785874296.25943 49704 b374d10b7f61332cd8b7daffd6c10c85 ""
+  "/usr/share/texlive/texmf-dist/fonts/map/fontname/texfonts.map" 1577235249 3524 cb3e574dea2d1052e39280babc910dc8 ""
+  "/usr/share/texlive/texmf-dist/fonts/tfm/jknappen/ec/ecrm1200.tfm" 1136768653 3584 f80ddd985bd00e29e9a6047ebd9d4781 ""
+  "/usr/share/texlive/texmf-dist/fonts/tfm/public/cm/cmr12.tfm" 1136768653 1288 655e228510b4c2a1abe905c368440826 ""
+  "/usr/share/texlive/texmf-dist/tex/generic/babel-portuges/brazil.ldf" 1625860693 6591 308dec8ccec5a8d302be8a046d473dd3 ""
+  "/usr/share/texlive/texmf-dist/tex/generic/babel/babel.sty" 1704662920 150008 7a05b0fdc0167c04e192003e780ab195 ""
+  "/usr/share/texlive/texmf-dist/tex/generic/babel/txtbabel.def" 1704662920 6948 df63e25be1d2bc35bbad5a0141f41348 ""
+  "/usr/share/texlive/texmf-dist/tex/latex/base/article.cls" 1705352648 20144 147463a6a579f4597269ef9565205cfe ""
+  "/usr/share/texlive/texmf-dist/tex/latex/base/fontenc.sty" 1705352648 5119 a04a8b68ab4f6ce800a41f7f8012a10e ""
+  "/usr/share/texlive/texmf-dist/tex/latex/base/inputenc.sty" 1705352648 5048 425739d70251273bf93e3d51f3c40048 ""
+  "/usr/share/texlive/texmf-dist/tex/latex/base/size12.clo" 1705352648 8449 f07039d8e4e89f21078d9b5137579bfc ""
+  "/usr/share/texlive/texmf-dist/web2c/texmf.cnf" 1707919699 40399 f2c302f7d2af602abb742093540a5834 ""
+  "/usr/share/texmf/web2c/texmf.cnf" 1707919699 40399 f2c302f7d2af602abb742093540a5834 ""
+  "/var/lib/texmf/web2c/pdftex/pdflatex.fmt" 1776289717 8212288 6cdb1b6543783236f69a329f7ca693b9 ""
+  "sbc-template.sty" 0 -1 0 ""
+  "sbseg.aux" 1785874296.77864 32 3985256e7290058c681f74d7a3565a19 "pdflatex"
+  "sbseg.tex" 1785874296.25943 49704 b374d10b7f61332cd8b7daffd6c10c85 ""
+  (generated)
+  "sbseg.aux"
+  "sbseg.log"
+  "sbseg.pdf"
+  (rewritten before read)

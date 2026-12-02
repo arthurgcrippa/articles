@@ -1,0 +1,543 @@
+\documentclass[12pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{sbc-template}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\DeclareUnicodeCharacter{2212}{-}
+\graphicspath{{./}}
+
+\sloppy
+
+\title{Abordagem Genérica para Escalabilidade de Dados em Blockchain Privada por Meio de Poda}
+% Arquitetura de Poda Coordenada para Escalabilidade de Dados com Armazenamento Off-chain e Reed-Solomon
+
+% \author{Arthur G. C. Milanez\inst{1}}
+
+% \address{Departamento de Informática e Estatística\\
+% Universidade Federal de Santa Catarina (UFSC)\\
+% Florianópolis -- SC -- Brazil
+% \email{arthur.crippa@posgrad.ufsc.br}}
+
+\begin{document} 
+
+\maketitle
+
+\begin{abstract}
+Permissioned blockchains such as Hyperledger Fabric replicate the full ledger among peers, increasing local storage costs as the network evolves. This work proposes a collaborative pruning architecture that combines on-chain coordination, Reed-Solomon erasure coding, off-chain fragment storage, verifiable metadata, and periodic proof-of-possession audits. The proposal removes historical block ranges from local peers while preserving evidence for reconstruction and continuously checking whether participants still hold the assigned fragments. A functional prototype with chaincodes, external agents, and experimentation scripts indicates more than 90\% local storage reduction in one evaluated scenario, while maintaining recoverability and low-cost probabilistic auditing of pruned data.
+\end{abstract}
+
+\begin{resumo} \label{resumo}
+Em blockchains permissionadas, como o Hyperledger Fabric, o ledger é normalmente replicado de forma integral entre os peers, elevando o custo de armazenamento local conforme a rede cresce. Embora o estado da arte proponha técnicas para reduzir o armazenamento em blockchains permissionadas, poucas abordagens combinam essa redução com mecanismos contínuos de verificação da posse dos dados removidos. Este trabalho propõe uma arquitetura de poda colaborativa que combina coordenação on-chain, erasure coding, armazenamento off-chain de fragmentos, metadados verificáveis e auditorias periódicas por prova de posse. A proposta remove intervalos históricos de blocos dos peers locais, preservando evidências para reconstrução e verificando continuamente se os participantes ainda mantêm os fragmentos atribuídos. Um protótipo funcional com chaincodes, agentes externos e scripts de experimentação indica redução superior a 90\% no armazenamento local em um cenário avaliado, mantendo recuperabilidade e auditoria probabilística de baixo custo sobre os dados podados. Como limitação, a avaliação foi conduzida em ambiente local, sem capturar efeitos de latência, variação de banda e falhas distribuídas de uma rede em produção.
+\end{resumo}
+
+\section{Introdução} \label{sec:introducao}
+
+Redes \textit{blockchain} mantêm um histórico crescente de blocos, o que torna o armazenamento uma dimensão crítica de escalabilidade. Em redes permissionadas, como o Hyperledger Fabric, cada peer de um canal tende a manter uma cópia local do ledger, incluindo \textit{blockfiles} históricos. Esse modelo favorece verificabilidade, mas aumenta progressivamente o custo operacional dos participantes, especialmente em ambientes com recursos limitados.
+
+Estratégias como particionamento, codificação por apagamento, armazenamento \textit{off-chain} e poda reduzem a pressão sobre o armazenamento local. Entretanto, mover dados históricos para fora do peer cria um novo problema: a rede precisa verificar se os fragmentos externos continuam disponíveis após a poda. Uma verificação feita apenas no momento da recuperação é tardia, pois a indisponibilidade pode ser descoberta somente quando os dados já são necessários.
+
+O estado da arte apresenta diferentes estratégias para reduzir o custo de armazenamento em blockchains, incluindo particionamento do ledger, codificação por apagamento, armazenamento \textit{off-chain} e mecanismos de poda. Embora essas abordagens reduzam a replicação integral dos dados, elas geralmente tratam a preservação dos dados removidos e a verificação contínua de sua disponibilidade como problemas separados. Em particular, poucas propostas integram, em um único fluxo para Hyperledger Fabric, poda física coordenada, fragmentação redundante, metadados verificáveis e auditoria periódica da posse dos dados armazenados externamente.
+
+Este trabalho propõe uma arquitetura de poda colaborativa para Hyperledger Fabric que combina coordenação on-chain, fragmentação por \textit{erasure coding}, armazenamento \textit{off-chain}, metadados verificáveis e auditoria periódica por prova de posse. A contribuição central está no uso de agentes que desafiam os custodiantes dos fragmentos a demonstrar, de forma probabilística e com baixo custo de comunicação, que ainda mantêm os dados podados.
+
+As principais contribuições são: (i) uma arquitetura de poda para reduzir o armazenamento local de peers Fabric; (ii) um mecanismo de auditoria por prova de posse baseado em \textit{chunks}, árvores de Merkle e rodadas coordenadas por chaincode; e (iii) uma avaliação experimental do custo de fragmentação, recuperação, poda local e auditoria dos fragmentos armazenados \textit{off-chain}.
+
+A avaliação experimental indica que a abordagem proposta reduz substancialmente o armazenamento local dos peers, alcançando redução superior a 90\% no cenário avaliado, ou aproximadamente 80\% quando considerado o custo de armazenamento de um fragmento \textit{off-chain} pelo próprio participante. Os testes também mostram que a auditoria probabilística consegue detectar perdas parciais dos fragmentos com baixo custo de comunicação, alcançando 98\% de detecção ao desafiar apenas 5\% dos \textit{chunks} e 100\% nos cenários com 10\% ou mais. Como limitação, os experimentos foram conduzidos em ambiente local, sem capturar efeitos de latência, variação de banda, concorrência entre organizações e falhas distribuídas típicas de uma implantação real.
+
+\subsection{Organização}
+
+O restante deste artigo está organizado da seguinte forma. A Seção \ref{sec:rsl} apresenta os trabalhos relacionados e posiciona a proposta em relação ao estado da arte. A Seção \ref{sec:fundamentacao-teorica} descreve os conceitos necessários para compreensão da abordagem, incluindo erasure coding, armazenamento off-chain, provas de posse e Hyperledger Fabric. A Seção \ref{sec:proposta} detalha a arquitetura proposta, incluindo o fluxo de poda, os metadados registrados, a auditoria por prova de posse e o processo de recuperação. A Seção \ref{sec:testes} apresenta os experimentos realizados e discute os resultados obtidos. Por fim, a Seção \ref{sec:conclusao} apresenta as conclusões, limitações e trabalhos futuros.
+
+\section{Revisão da Literatura}\label{sec:rsl}
+
+Trabalhos anteriores reduzem o custo de armazenamento em blockchains por meio de particionamento, codificação de apagamento, unidades de consenso e armazenamento externo. BFT-Store~\cite{qi2020reliable} e PartitionChain~\cite{du2021partitionchain} exploram codificação Reed-Solomon em blockchains permissionadas, mas modificam o modelo de armazenamento da rede. CUB~\cite{xu2018cub} organiza nós em unidades de consenso para compartilhar blocos, enquanto SASLedger~\cite{sun2021sasledger} e Ring-Overlap~\cite{liu2022ringoverlap} aproximam-se do contexto do Hyperledger Fabric ao reduzir a replicação local ou transferir dados para armazenamento externo.
+
+Outra linha de pesquisa trata da verificação remota de armazenamento. PDP~\cite{ateniese2007pdp} e PoR~\cite{juels2007por, shacham2013compactpor} permitem verificar, por desafios probabilísticos, se um provedor mantém dados sem baixá-los integralmente. Sistemas descentralizados como Permacoin~\cite{miller2014permacoin}, Filecoin~\cite{filecoin2017} e IntegrityChain~\cite{li2020integritychain} mostram a utilidade dessas provas em redes de armazenamento distribuído.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Comparação resumida com trabalhos relacionados}
+  \label{tab:trabalhos-relacionados}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{p{0.20\linewidth} p{0.37\linewidth} c c c c}
+  \toprule
+  \textbf{Trabalho} & \textbf{Estratégia} & \textbf{EC} & \textbf{Dados off-chain} & \textbf{Poda física} & \textbf{PoP} \\
+  \midrule
+  BFT-Store & Codificação Reed-Solomon para armazenamento confiável~\cite{qi2020reliable} & Sim & Não & Não & Não \\
+  PartitionChain & Particionamento com codificação Reed-Solomon~\cite{du2021partitionchain} & Sim & Não & Não & Não \\
+  SASLedger & Redução de armazenamento em redes Fabric~\cite{sun2021sasledger} & Não & Sim & Parcial & Não \\
+  Ring-Overlap & Escalonamento de armazenamento para Hyperledger Fabric~\cite{liu2022ringoverlap} & Não & Não & Parcial & Não \\
+  PDP & Verificação remota de posse por desafios probabilísticos~\cite{ateniese2007pdp} & Não & Sim & Não & Sim \\
+  Filecoin & Rede descentralizada de armazenamento auditável~\cite{filecoin2017} & Sim & Sim & Não & Sim \\
+  Este trabalho & Poda Fabric, Reed-Solomon e auditoria de fragmentos & Sim & Sim & Sim & Sim \\
+  \bottomrule
+  \end{tabular}
+\end{table}
+Como sintetizado na Tabela~\ref{tab:trabalhos-relacionados}, as propostas existentes não integram, em um único fluxo para Hyperledger Fabric, coordenação on-chain, poda física conservadora de \textit{blockfiles}, fragmentação Reed-Solomon, armazenamento off-chain, manifesto verificável e auditoria periódica por prova de posse. Este trabalho busca preencher essa lacuna.
+
+\section{Fundamentação Teórica}\label{sec:fundamentacao-teorica}
+
+Esta seção resume os conceitos diretamente necessários à proposta: codificação por \textit{erasure coding}, armazenamento externo verificável, provas de posse e o contexto de execução no Hyperledger Fabric.
+
+\subsection{Codificação por \textit{Erasure Coding}}\label{subsec:erasure-coding}
+
+A codificação por \textit{erasure coding} é uma técnica utilizada para fragmentação e redundância de dados em sistemas distribuídos. Nesse modelo, um dado $D$ é dividido em $k$ fragmentos originais, a partir dos quais são gerados $m$ fragmentos redundantes, totalizando $n = k + m$ fragmentos.
+
+A principal propriedade dessa técnica é que o dado original pode ser reconstruído a partir de qualquer subconjunto de pelo menos $k$ fragmentos. Formalmente, seja $F = \{f_1, f_2, ..., f_n\}$ o conjunto de fragmentos gerados, então $D$ pode ser recuperado se existir um subconjunto $F' \subseteq F$ tal que $|F'| \geq k$. Essa abordagem permite tolerar falhas ou indisponibilidade de até $m$ fragmentos, reduzindo a dependência de um único ponto de armazenamento e aumentando a robustez do sistema~\cite{li2013erasure}.
+
+\subsection{Armazenamento \textit{Off-chain}}
+\label{subsec:offchain}
+
+O armazenamento \textit{off-chain} mantém dados fora da \textit{blockchain} e registra no \textit{ledger} apenas referências, metadados e compromissos criptográficos. Essa abordagem é adequada para dados volumosos ou históricos, pois reduz a replicação local sem eliminar a rastreabilidade e a verificação de integridade~\cite{wang2025surveyoffchain}. Neste trabalho, os dados podados são preservados externamente como fragmentos verificáveis, enquanto o ledger mantém o manifesto necessário para auditoria e reconstrução.
+
+\subsection{Provas de Posse e Recuperabilidade}
+\label{subsec:provas-posse}
+
+Quando dados são transferidos para armazenamento externo, a verificação de integridade no momento da recuperação pode ser insuficiente para detectar perdas antecipadamente. Um provedor pode declarar que mantém determinado fragmento, mas removê-lo posteriormente ou conservar apenas parte dele. Para lidar com esse problema, protocolos de verificação remota de armazenamento permitem que um verificador desafie periodicamente um provedor a demonstrar que ainda possui os dados, sem exigir o download completo do arquivo.
+
+Entre esses protocolos, destacam-se as provas de posse de dados (\textit{Provable Data Possession} PDP)~\cite{ateniese2007pdp} e as provas de recuperabilidade (\textit{Proofs of Retrievability} PoR)~\cite{juels2007por, shacham2013compactpor}. Em abordagens baseadas em desafios, o dado pode ser dividido em blocos menores, ou \textit{chunks}, e associado a compromissos criptográficos, como hashes ou raízes de árvores de Merkle. Em cada auditoria, o verificador desafia um subconjunto aleatório desses blocos a quem armazena os dados. A garantia obtida é probabilística: aumentar a frequência das rodadas de verificação ou a quantidade de blocos desafiados, eleva a chance de detectar a perda parcial do conteúdo.
+
+\subsection{\textit{Hyperledger Fabric}}\label{subsec:hlf}
+
+O Hyperledger Fabric é uma plataforma de blockchain permissionada, na qual os participantes da rede são identificados e autorizados antes de interagir com o sistema. Diferente de blockchains públicas, como \textit{Bitcoin} ou \textit{Ethereum}, o Fabric permite maior controle sobre governança, privacidade, desempenho e regras de participação. Ele organiza a rede em componentes como organizações, \textit{peers}, canais e contratos inteligentes, chamados de \textit{chaincodes}. Por meio dos canais, é possível criar ambientes isolados de comunicação entre grupos específicos de participantes, permitindo que determinadas transações sejam visíveis apenas para as partes envolvidas.~\cite{hlf-introduction}.
+
+\section{Proposta}\label{sec:proposta}
+
+Esta seção apresenta a arquitetura proposta para mitigação do problema de escalabilidade de armazenamento em redes \textit{blockchain}. A proposta parte da premissa de que a manutenção integral do \textit{ledger} por todos os nós, embora favoreça redundância e verificabilidade, torna-se progressivamente mais custosa à medida que a rede cresce. Em consequência, o aumento contínuo do volume de dados pode restringir a participação de nós com recursos limitados e comprometer, na prática, a descentralização do sistema.
+
+Com o objetivo de enfrentar esse problema, propõe-se um \textit{framework} de gerenciamento de dados que combina um protocolo consensual de poda, \textit{erasure coding}, armazenamento \textit{off-chain} e verificação de posse. A abordagem busca reduzir o volume de dados mantido localmente pelos nós sem eliminar a possibilidade de verificação e reconstrução posterior dos dados removidos. A rede tende a ser consensual, de modo que a maioria das decisões, como o momento apropriado para a realização de uma poda, seja tomada de forma colaborativa entre os participantes da rede blockchain. Além disso, busca-se manter uma abordagem genérica quanto ao armazenamento dos dados removidos pela poda, delegando a cada nó a autonomia para decidir o local onde o armazenamento será feito, desde que respeitem as regras de segurança da rede. A Figura~\ref{fig:fluxograma} ilustra, de forma resumida, o fluxo geral da proposta, com o objetivo de auxiliar a compreensão do leitor. 
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+      font=\scriptsize,
+      node distance=0.32cm and 0.55cm,
+      block/.style={
+          draw,
+          rounded corners=2pt,
+          align=left,
+          text width=0.39\linewidth,
+          minimum height=0.58cm,
+          inner sep=3pt
+      },
+      line/.style={-{Latex[length=1.8mm]}, thick}
+  ]
+
+  \node[block] (s1) {1. Proposição da poda};
+  \node[block, right=of s1] (s2) {2. Aprovação e grupo de poda};
+  \node[block, below=of s1] (s4) {4. Fragmentação};
+  \node[block, right=of s4] (s3) {3. Exportação dos blocos};
+  \node[block, below=of s4] (s5) {5. Armazenamento \textit{off-chain}};
+  \node[block, right=of s5] (s6) {6. Metadados e compromissos on-chain};
+  \node[block, below=of s5] (s8) {8. Auditoria e recuperação};
+  \node[block, right=of s8] (s7) {7. Poda dos dados};
+
+  \draw[line] (s1.east) -- (s2.west);
+  \draw[line] (s2.south) -- (s3.north);
+  \draw[line] (s3.west) -- (s4.east);
+  \draw[line] (s4.south) -- (s5.north);
+  \draw[line] (s5.east) -- (s6.west);
+  \draw[line] (s6.south) -- (s7.north);
+  \draw[line] (s7.west) -- (s8.east);
+
+  \end{tikzpicture}
+  \caption{Fluxo compacto do processo de poda colaborativa}
+  \label{fig:fluxograma}  
+\end{figure}
+
+A proposta foi pensada para ambientes permissionados, nos quais os participantes da rede são identificáveis e mantêm inicialmente uma cópia completa dos dados registrados no \textit{ledger}. No contexto deste trabalho, essa premissa é instanciada no Hyperledger Fabric, em que os peers armazenam localmente o histórico de blocos do canal. 
+Essa característica permite que os nós possam realizar as operações propostas a partir do mesmo conjunto de dados original, sem necessidade de redistribuição do conteúdo entre os participantes.
+
+\subsection{Visão Geral da Arquitetura}
+\label{subsec:visao-geral-proposta}
+
+Inicialmente, os dados são registrados e mantidos integralmente na \textit{blockchain}, conforme o funcionamento regular da rede. Quando um nó compromete um valor pré-estabelecido pela rede de $X\%$ do seu armazenamento local com dados da \textit{ledger}, ele pode propor a poda de um conjunto de dados, essa proposta será avaliada por todos os participantes da rede.
+
+Uma vez aprovada, a poda desencadeia a fase de codificação e armazenamento, na qual os dados são fragmentados por \textit{erasure coding} e armazenados em provedores externos validados pela rede. Após essa etapa, a cópia integral dos dados pode ser removida localmente pelos nós da rede, permanecendo no \textit{ledger} apenas os metadados necessários para verificabilidade, auditoria e reconstrução. Por fim, os dados podados podem ser auditados periodicamente e recuperados sob demanda.
+
+% Essa arquitetura busca separar duas funções tradicionalmente concentradas na \textit{blockchain}: a função de registro imutável e a função de custódia integral dos dados. Na proposta, a cadeia permanece responsável pela imutabilidade e rastreabilidade, enquanto a custódia dos dados podados passa a ser realizada de forma distribuída em armazenamento externo.
+
+\subsection{Poda dos Dados e Nota de Confiança}
+
+A poda é realizada sobre intervalos de blocos definidos pelo nó responsável por propor a operação à rede. Para que seja efetivada, a proposta deve ser aprovada pelos demais participantes de acordo com a política de governança previamente estabelecida pela rede. Após a aprovação, forma-se um grupo responsável por preservar os dados do intervalo que será podado, chamado de grupo de poda, através da geração e custodia dos fragmentos, e indicação os locais de armazenamento \textit{off-chain} que os fragmentos serão colocados. Estes locais devem atender a critérios mínimos de confiança e diversidade, reduzindo a concentração dos fragmentos em um único provedor, organização ou domínio administrativo. Para isso, utiliza-se de um mecanismo de nota de confiança.
+
+A nota de confiança é utilizada para avaliar os locais responsáveis pela custódia dos dados \textit{off-chain}. Essa avaliação considera critérios declarados, como disponibilidade e durabilidade do ambiente de armazenamento, e é realizada pelos participantes da rede. O objetivo é orientar a escolha de locais mais confiáveis para armazenar os dados associados à poda, reduzindo o risco de indisponibilidade ou perda das informações. A nota de confiança pode ser atualizada ao longo do tempo, especialmente em situações nas quais sejam identificados problemas relacionados ao local selecionado, como indisponibilidade, falhas de segurança, perda de dados.
+
+\subsection{Codificação e Distribuição dos Dados}
+\label{subsec:codificacao-distribuicao-proposta}
+
+Na etapa de execução, o conjunto de dados que será podado $D$ é submetido a um esquema de \textit{erasure coding}. Inicialmente, $D$ é dividido em $k$ fragmentos originais e, em seguida, são gerados $m$ fragmentos redundantes, totalizando $n = k + m$ fragmentos:
+
+\begin{equation}
+n = k + m
+\end{equation}
+
+Seja $F=\{f_1, f_2, \dots, f_n\}$ o conjunto de fragmentos gerados. O dado original pode ser reconstruído a partir de qualquer subconjunto $F' \subseteq F$ tal que:
+
+\begin{equation}
+|F'| \geq k
+\end{equation}
+
+Essa propriedade permite tolerar a indisponibilidade simultânea de até $m$ fragmentos sem perda de recuperabilidade.
+
+Na proposta, a geração dos fragmentos é distribuída entre os participantes do grupo de poda. Como os nós mantêm inicialmente o conteúdo integral no \textit{ledger}, cada participante do grupo pode derivar localmente o fragmento sob sua responsabilidade a partir do mesmo conjunto de dados original. Para que esse processo seja consistente, a fragmentação deve ser determinística: todos os participantes devem utilizar o mesmo intervalo de blocos, a mesma ordenação dos dados exportados, os mesmos parâmetros $k$ e $m$.
+
+Antes da execução da poda, a rede registra um manifesto de poda contendo as informações necessárias para reproduzir e verificar o processo de fragmentação em cada um dos nós. Esse manifesto inclui o intervalo de blocos selecionado, os parâmetros do esquema de \textit{erasure coding}, o índice de cada fragmento, a organização responsável por sua custódia e os compromissos criptográficos associados ao conjunto original e aos fragmentos gerados. Dessa forma, \textit{peers} distintos podem gerar ou verificar fragmentos compatíveis sem depender de um coordenador central para produzir todo o conjunto de fragmentos e distribuir entre os nós.
+
+% Antes da execução da poda, a rede registra um manifesto de poda contendo as informações necessárias para reproduzir e verificar o processo de fragmentação em cada um dos nós. Esse manifesto inclui o intervalo de blocos selecionado, o identificador do conjunto de dados exportado, os parâmetros do esquema de \textit{erasure coding}, o algoritmo utilizado, o índice de cada fragmento, a organização responsável por sua custódia e os compromissos criptográficos associados ao conjunto original e aos fragmentos gerados. Dessa forma, \textit{peers} distintos podem gerar ou verificar fragmentos compatíveis sem depender de um coordenador central para produzir todo o conjunto de fragmentos e distribuir entre os nós.
+
+Essa escolha evita a concentração do processo de codificação em um único nó e reduz a necessidade de transferência adicional de grandes volumes de dados entre os participantes. Além disso, como os fragmentos são derivados localmente a partir de dados já validados pela própria rede, reduz-se o risco de que um participante isolado manipule todo o conteúdo antes da distribuição.
+
+O nó inicial que propôs a poda, faz então a divisão apontando qual fragmento cada participante deve gerar a partir de cada pedaço de dado e anota na rede, cada participante utilizada dessa informação para gerar seu próprio fragmento. Cada fragmento é então armazenado no provedor externo indicado pelo participante, observadas as restrições de confiabilidade e diversidade definidas na etapa anterior (nota de confiança). Com a possibilidade de uso de diversos locais \textit{off-chain}, a proposta não exige que todos os fragmentos sejam mantidos em provedores distintos, mas possibilita que a concentração excessiva em um único serviço, reduzindo a dependência de um ponto único de falha.
+
+Embora o \textit{erasure coding} ofereça economia de espaço e tolerância a falhas, ele também introduz custos computacionais e de comunicação. A codificação e a decodificação exigem operações matemáticas adicionais, enquanto a recuperação requer leitura coordenada de múltiplos fragmentos distribuídos. Desse modo, a proposta assume o \textit{trade-off} entre redução de armazenamento local e aumento do custo de recuperação.
+
+Caso um participante gere ou disponibilize um fragmento incompatível com o manifesto registrado na cadeia, a inconsistência pode ser detectada por meio da comparação entre o \textit{hash} do fragmento recebido e o compromisso criptográfico correspondente registrado na \textit{ledger}. Assim, a verificabilidade do processo não depende apenas da confiança no participante responsável, mas também dos metadados imutáveis associados à operação de poda.
+
+\subsection{Metadados e Verificabilidade}
+\label{subsec:metadados-verificabilidade}
+
+Para cada intervalo podado, o \textit{ledger} mantém um manifesto com os metadados necessários para verificação, auditoria e recuperação: identificador da poda, intervalo de blocos, compromisso criptográfico do dado original $C(D)$, parâmetros $k$ e $m$, identificadores e hashes dos fragmentos, responsáveis pela custódia, referências de localização \textit{off-chain}, raízes de Merkle dos fragmentos e política de auditoria. O compromisso $C(D)$ valida o dado reconstruído, os hashes verificam fragmentos individuais e as raízes de Merkle permitem auditorias parciais sem recuperar o fragmento completo. Assim, mesmo após a remoção local dos dados históricos, a blockchain permanece como âncora de integridade, localização e responsabilização.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Metadados registrados para recomposição dos dados podados}
+  \label{tab:metadados-recomposicao}
+  \footnotesize
+  \begin{tabular}{p{0.34\linewidth} p{0.56\linewidth}}
+  \toprule
+  \textbf{Dado registrado} & \textbf{Função na recomposição} \\
+  \midrule
+  Identificador da poda &
+  Associa a operação de recuperação ao manifesto correto. \\
+  Intervalo de blocos &
+  Define o conjunto histórico removido e posteriormente reconstruído. \\
+  Compromisso do dado original $C(D)$ &
+  Permite verificar se o dado reconstruído corresponde ao conjunto podado. \\
+  Parâmetros $k$ e $m$ &
+  Indicam quantos fragmentos são necessários para reconstruir o dado e o nível de redundância adotado. \\
+  Algoritmo de codificação &
+  Define o procedimento usado para decodificar os fragmentos recuperados. \\
+  Identificadores e hashes dos fragmentos &
+  Permitem selecionar fragmentos válidos e detectar corrupção ou substituição indevida. \\
+  Custodiante e localização off-chain &
+  Indicam quem deve fornecer cada fragmento e onde ele pode ser recuperado. \\
+  \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Auditoria por Prova de Posse}
+\label{subsec:prova-posse}
+
+Para assegurar que os provedores externos mantêm sob sua custódia os fragmentos atribuídos, a arquitetura incorpora um mecanismo de auditoria baseado em prova de posse. O objetivo desse mecanismo não é recuperar o dado completo a cada verificação, mas produzir evidência periódica de que os fragmentos armazenados off-chain continuam disponíveis nos locais declarados no manifesto de poda.
+
+Após a geração de cada fragmento $f_i$, o responsável por sua custódia o divide de forma determinística em blocos menores de tamanho fixo, denominados \textit{chunks}. Seja $B_i=\{b_{i,1}, b_{i,2}, \dots, b_{i,t}\}$ o conjunto de \textit{chunks} de $f_i$. Sobre esses blocos é construída uma árvore de Merkle, cuja raiz $R_i$ é registrada no manifesto on-chain. O tamanho dos \textit{chunks} é um parâmetro da política de auditoria e deve equilibrar custo e granularidade: blocos menores reduzem o tráfego por desafio e aumentam a precisão da auditoria, enquanto blocos maiores reduzem o número de folhas e o tamanho relativo das estruturas auxiliares.
+
+As rodadas de auditoria são registradas e parametrizadas pela chaincode, mas sua ativação depende de agentes externos executados pelas organizações participantes. Cada organização pode executar uma aplicação denominada agente auditor, responsável por consultar periodicamente a rede, verificar se há intervalos elegíveis para nova auditoria e submeter uma transação de criação de rodada quando a política temporal permitir.
+
+Uma rodada de auditoria contém, no mínimo, o identificador da operação de poda, o identificador da rodada, o auditor selecionado, os fragmentos a serem verificados, um valor pseudoaleatória usado para selecionar os desafios e o prazo de resposta. A seleção do auditor e dos \textit{chunks} desafiados pode ser derivada de um valor calculado a partir de dados públicos da rede, como o identificador da operação de poda, o número da rodada, o identificador da transação e informações recentes do ledger. Dessa forma, qualquer participante pode recomputar a seleção e verificar se o agente auditor seguiu a política definida.
+
+Durante a execução da rodada, o agente auditor selecionado envia ao provedor responsável um desafio contendo os índices dos \textit{chunks} sorteados. O provedor responde com os blocos solicitados, as provas de Merkle correspondentes e uma assinatura digital vinculada à sua identidade na rede. O auditor então executa quatro verificações: valida a assinatura do provedor, calcula o \textit{hash} de cada \textit{chunk} recebido, confere se as provas de Merkle conduzem à raiz $R_i$ registrada no manifesto e registra o resultado na chaincode. 
+Em caso de ausência de resposta, atraso ou prova inválida, o auditor registra uma falha acompanhada das evidências coletadas.
+
+O resultado das auditorias alimenta o mecanismo de nota de confiança descrito anteriormente. Auditorias bem-sucedidas mantêm ou elevam a confiança do provedor, enquanto falhas reiteradas reduzem sua pontuação e podem impedir sua participação em novas operações de poda..
+
+A escolha dos parâmetros da auditoria deve refletir o risco tolerado pela rede. O tamanho dos \textit{chunks} define a granularidade da verificação e o custo de transferência de cada desafio; o percentual $q$ define quantos \textit{chunks} são sorteados em cada rodada; e a frequência das rodadas define o intervalo máximo esperado para detectar perda parcial. Redes com provedores menos confiáveis ou com dados mais sensíveis podem utilizar valores maiores de $q$ ou auditorias mais frequentes, enquanto ambientes mais estáveis podem reduzir esses parâmetros para economizar processamento.
+
+Uma política inicial de resposta a falhas pode ser gradual. A primeira falha isolada reduziria a nota de confiança e exigiria nova auditoria em menor intervalo; falhas consecutivas poderiam suspender temporariamente o provedor de novas podas e acionar a replicação do fragmento em outro local. Em casos recorrentes ou quando houver evidência de descarte deliberado dos dados, a rede poderia remover o provedor da lista de custodiantes autorizados e, se o custodiante for uma organização participante, aplicar penalidades.
+
+Quando uma falha é confirmada, a rede não deve aguardar uma recuperação futura para agir. O manifesto permite identificar quais fragmentos ainda possuem compromissos válidos e quais custodiantes devem ser desconsiderados. Se ainda houver pelo menos $k$ fragmentos disponíveis, um agente autorizado pode reconstruir o dado podado, gerar novamente o fragmento perdido e registrar sua redistribuição para um novo provedor aprovado. Assim, a auditoria atua como mecanismo preventivo de manutenção da redundância, reduzindo a chance de que perdas graduais comprometam a recuperabilidade do intervalo podado.
+
+Esse mecanismo complementa a etapa de recuperação. Enquanto a recuperação verifica a disponibilidade dos dados apenas quando um participante precisa reconstruir o intervalo podado, a auditoria por prova de posse permite detectar antecipadamente perda, remoção ou indisponibilidade dos fragmentos armazenados \textit{off-chain}. A garantia obtida é probabilística: quanto maior a frequência das rodadas e o número de \textit{chunks} desafiados, maior a probabilidade de detectar um provedor que mantém apenas parte do fragmento.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Dados utilizados nas rodadas de auditoria por prova de posse.}
+  \label{tab:dados-auditoria-posse}
+  \footnotesize
+  \begin{tabular}{p{0.30\linewidth} p{0.20\linewidth} p{0.40\linewidth}}
+  \toprule
+  \textbf{Dado} & \textbf{Origem} & \textbf{Uso na auditoria} \\
+  \midrule
+  Raiz de Merkle $R_i$ &
+  Manifesto &
+  Ancora a verificação dos \textit{chunks} respondidos pelo custodiante. \\
+  Tamanho dos \textit{chunks} &
+  Política/manifesto &
+  Define a granularidade do desafio e o custo de transferência. \\
+  Identificador da rodada &
+  Chaincode &
+  Distingue execuções de auditoria sobre a mesma operação de poda. \\
+  Semente pseudoaleatória &
+  Chaincode/ledger &
+  Permite selecionar os \textit{chunks} desafiados de forma recomputável. \\
+  Índices dos \textit{chunks} &
+  Auditor &
+  Formam o desafio enviado ao custodiante ou provedor responsável. \\
+  \textit{Chunks} e provas de Merkle &
+  Resposta do custodiante &
+  Demonstram que os blocos solicitados pertencem ao fragmento comprometido. \\
+  Assinatura da resposta &
+  Custodiante &
+  Vincula a resposta à identidade responsável pela custódia do fragmento. \\
+  Resultado e evidências &
+  Auditor/chaincode &
+  Registram sucesso, atraso, ausência de resposta ou prova inválida. \\
+  \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Recuperação dos Dados Podados}
+\label{subsec:recuperacao-dados}
+
+Quando um nó deseja recuperar dados previamente podados, ele inicia o procedimento consultando o \textit{ledger} para localizar os metadados associados ao dado $D$. A partir dessas informações, o nó identifica os provedores responsáveis pelos fragmentos e requisita um subconjunto mínimo de pelo menos $k$ fragmentos válidos.
+
+Uma vez recebidos os fragmentos, o nó executa o processo de reconstrução de $D$ conforme os parâmetros do esquema de \textit{erasure coding}. Em seguida, a integridade do dado reconstruído é verificada por meio da comparação entre o comprometimento criptográfico calculado localmente e o valor $C(D)$ registrado no \textit{ledger}.
+
+Formalmente, a recuperação de $D$ é bem-sucedida se:
+
+\begin{equation}
+\text{Recover}(D)=1 \iff \bigl(|F'|\geq k\bigr) \land \bigl(C(D') = C(D)\bigr)
+\end{equation}
+
+em que $D'$ representa o dado reconstruído a partir do subconjunto de fragmentos $F'$.
+
+Essa elaboração torna a etapa de recuperação consistente com o mecanismo de fragmentação adotado. Não se assume, portanto, a existência de um único local externo contendo o dado completo, mas sim a reconstrução a partir de múltiplos fragmentos distribuídos.
+
+% \subsection{Protocolos Complementares}
+% \label{subsec:protocolo-complementar}
+
+% Além da proposta central, a arquitetura aceita protocolos complementares de governança para evolução dinâmica da rede. O primeiro diz respeito à adição de novos provedores externos. Sempre que um nó desejar utilizar um serviço de armazenamento ainda não registrado, deve submeter esse provedor à rede para avaliação. A aceitação depende da aprovação conforme a política de consenso definida e da atribuição inicial de uma nota de confiança.
+
+% O segundo mecanismo refere-se à atualização da nota de confiança. Com o passar do tempo, incidentes como indisponibilidade recorrente, falhas de segurança ou perda de dados podem justificar a revisão da avaliação de um provedor. Dessa forma, a confiabilidade dos ambientes externos não é tratada como valor estático, mas como atributo passível de reavaliação contínua. Esses mecanismos não são estritamente necessários para o funcionamento da proposta central, mas reforçam sua adaptabilidade e permitem que a política de armazenamento evolua conforme o histórico de comportamento dos provedores utilizados pela rede.
+
+\section{Experimentos}\label{sec:testes}
+
+Esta seção apresenta a avaliação experimental da proposta, com o objetivo de analisar seu comportamento sob diferentes configurações e validar sua efetividade frente ao problema de escalabilidade em \textit{blockchains} permissionadas. Para isso, foram definidos cenários de teste que consideram variações no número de participantes da rede, no volume de dados processados e nos parâmetros utilizados nas etapas de fragmentação, recuperação e auditoria das informações. Os experimentos realizados abrangem a geração de grupos de poda, a fragmentação dos dados, a restauração dos fragmentos, a auditoria por prova de posse e a poda local. Todos os experimentos foram conduzidos em um ambiente totalmente local, no qual os nós da rede foram executados na mesma infraestrutura. Dessa forma, os resultados não contemplam efeitos relacionados à latência de rede entre os participantes, como atrasos de comunicação, variações de banda ou instabilidades típicas de ambientes distribuídos reais.
+
+Os testes foram organizados em experimentos isolados, voltados a medir etapas específicas, e experimentos de fluxo completo, que consideram coordenação, recuperação e poda. Antes de avaliar a auditoria por prova de posse, foram analisados três aspectos da arquitetura base: o custo de formação do grupo de poda, o comportamento da fragmentação e reconstrução com diferentes parâmetros de codificação, e o custo da recuperação completa a partir dos fragmentos armazenados \textit{off-chain}.
+
+Na formação do grupo de poda, o tempo observado foi de 12,6 s com 5 organizações, 23,6 s com 10 organizações e 37,7 s com 15 organizações. Esses resultados mostram que o custo de coordenação cresce com o número de participantes envolvidos, pois a etapa depende da coleta e validação das respostas enviadas pelas organizações. No cenário avaliado, os tempos representam o pior caso sem paralelismo entre respostas, de modo que implementações com chamadas concorrentes tendem a reduzir o tempo observado na prática.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Tempo de fragmentação e reconstrução isolada}
+  \label{tab:fragmentacao-reconstrucao}
+  \footnotesize
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{r c r r p{0.22\linewidth}}
+  \toprule
+  \textbf{Dados} & \textbf{$(k,m)$} & \textbf{Fragmentação} & \textbf{Reconstrução} & \textbf{Resultado} \\
+  \midrule
+  500 MB & (8,2) & 1,2 s & 0,44 s  & Sucesso com $k$ \\
+  500 MB & (6,4) & 1,4 s & 0,47 s  & Sucesso com $k$ \\
+  500 MB & (5,5) & 1,7 s & 0,53 s  & Sucesso com $k$ \\
+  1 GB   & (8,2) & 3,2 s & 0,994 s & Sucesso com $k$ \\
+  1 GB   & (6,4) & 6,0 s & 0,997 s & Sucesso com $k$ \\
+  1 GB   & (5,5) & 6,3 s & 1,11 s  & Sucesso com $k$ \\
+  \bottomrule
+  \end{tabular}
+  }
+\end{table}
+
+A Tabela~\ref{tab:fragmentacao-reconstrucao} detalha os testes de codificação. A fragmentação cresce com o volume de dados e também é afetada pela configuração de redundância: configurações com maior número de fragmentos redundantes tendem a exigir mais processamento. Já a reconstrução permaneceu com valores muito próximos independente da variação dos valores $k$ e $m$, indicando que o custo computacional local da decodificação é baixo em comparação ao custo de transferência dos fragmentos externos.
+
+Para uma análise mais abrangente, foi avaliado o processo completo de recuperação com a configuração $(k,m)=(6,4)$ e um conjunto de dados de 1 GB. Esse fluxo compreende consulta aos metadados na blockchain, download dos fragmentos off-chain e reconstrução local do dado original. O tempo total médio foi de 911,998 s, dos quais 911 s, ou aproximadamente 99,89\%, foram gastos no download dos fragmentos externos. A consulta aos metadados na blockchain consumiu apenas 0,008 s, enquanto a reconstrução local dos dados consumiu 0,99 s. Esse resultado indica que, para uma internet de 100MB, o principal gargalo do processo está associado à transferência dos fragmentos externos, e não às operações internas de consulta ou decodificação.
+
+% \section{Testes}\label{sec:testes}
+
+% Esta seção apresenta a avaliação experimental da proposta, com o objetivo de analisar seu comportamento sob diferentes configurações e validar sua efetividade frente ao problema de escalabilidade em \textit{blockchains} permissionadas. Para isso, foram definidos cenários de teste que consideram variações no número de participantes da rede, no volume de dados processados e nos parâmetros utilizados nas etapas de fragmentação, recuperação e auditoria das informações. Os experimentos realizados abrangem a geração de grupos de poda, a fragmentação dos dados, a restauração dos fragmentos, a auditoria por prova de posse e a poda local. Todos os experimentos foram conduzidos em um ambiente totalmente local, no qual os nós da rede foram executados na mesma infraestrutura. Dessa forma, os resultados não contemplam efeitos relacionados à latência de rede entre os participantes, como atrasos de comunicação, variações de banda ou instabilidades típicas de ambientes distribuídos reais.
+
+% Os testes foram organizados em experimentos isolados, voltados a medir etapas específicas, e experimentos de fluxo completo, que consideram coordenação, recuperação e poda. A Tabela~\ref{tab:testes-base} resume os resultados dos testes que antecedem a auditoria por prova de posse.
+
+% \begin{table}[htbp]
+%   \centering
+%   \caption{Resumo dos testes de coordenação, fragmentação e reconstrução}
+%   \label{tab:testes-base}
+%   \footnotesize
+%   \resizebox{\linewidth}{!}{%
+%   \begin{tabular}{p{0.28\linewidth} p{0.22\linewidth} p{0.42\linewidth}}
+%   \toprule
+%   \textbf{Experimento} & \textbf{Configuração} & \textbf{Resultado} \\
+%   \midrule
+%   Formação do grupo de poda &
+%   5, 10 e 15 organizações &
+%   12,6 s; 23,6 s; e 37,7 s, respectivamente, no pior caso sem paralelismo entre respostas. \\
+%   Fragmentação de 500 MB &
+%   $(k,m)=(8,2),(6,4),(5,5)$ &
+%   1,2 s; 1,4 s; e 1,7 s. \\
+%   Fragmentação de 1 GB &
+%   $(k,m)=(8,2),(6,4),(5,5)$ &
+%   3,2 s; 6,0 s; e 6,3 s. \\
+%   Reconstrução isolada de 500 MB &
+%   $(k,m)=(8,2),(6,4),(5,5)$ &
+%   0,44 s; 0,47 s; e 0,53 s, com sucesso usando exatamente $k$ fragmentos e falha com $k-1$. \\
+%   Reconstrução isolada de 1 GB &
+%   $(k,m)=(8,2),(6,4),(5,5)$ &
+%   0,994 s; 0,997 s; e 1,11 s, com sucesso usando exatamente $k$ fragmentos e falha com $k-1$. \\
+%   \bottomrule
+%   \end{tabular}
+%   }
+% \end{table}
+
+% Os resultados indicam crescimento aproximadamente linear no custo de coordenação e confirmam que a fragmentação cresce com o volume de dados e com a redundância adotada. A reconstrução isolada permaneceu próxima de 1 s mesmo para 1 GB, indicando que o custo computacional local é baixo em comparação ao custo de transferência dos fragmentos externos.
+
+% Para uma análise mais abrangente, foi avaliado o processo completo de recuperação com a configuração $(k,m)=(6,4)$ e um conjunto de dados de 1 GB. Esse fluxo compreende consulta aos metadados na blockchain, download dos fragmentos off-chain e reconstrução local do dado original.
+
+% \begin{table}[htbp]
+%   \centering
+%   \caption{Composição do tempo de recuperação completa para um conjunto de dados de 1 GB com configuração $k=6$ e $m=4$}
+%   \label{tab:composicao-recuperacao}
+%   \begin{tabular}{p{0.38\linewidth} r r}
+%   \toprule
+%   \textbf{Etapa} & \textbf{Tempo médio} & \textbf{Participação} \\
+%   \midrule
+%   Consulta aos metadados na blockchain &
+%   0,008 s &
+%   0,001\% \\
+
+%   Download dos fragmentos off-chain &
+%   911 s &
+%   99,89\% \\
+
+%   Reconstrução local dos dados &
+%   0,99 s &
+%   0,109\% \\
+%   \midrule
+%   \textbf{Total} &
+%   \textbf{911,998 s} &
+%   \textbf{100\%} \\
+%   \bottomrule
+%   \end{tabular}
+% \end{table}
+
+% Como apresentado na Tabela~\ref{tab:composicao-recuperacao}, o tempo de recuperação é dominado pela etapa de download dos fragmentos armazenados off-chain, que representa aproximadamente 99,89\% do tempo total. Em contraste, a consulta aos metadados na blockchain e a reconstrução local dos dados apresentam impacto reduzido no custo total da recuperação. Esse resultado indica que, no cenário avaliado, o principal gargalo do processo está associado à transferência dos fragmentos externos, e não às operações internas de consulta ou decodificação.
+
+\subsection{Auditoria por Prova de Posse}
+\label{subsec:testes-prova-posse}
+
+Foram realizados testes complementares para avaliar o comportamento do mecanismo de auditoria por prova de posse. O objetivo desses experimentos foi verificar se o agente auditor consegue detectar a remoção parcial de dados armazenados off-chain sem realizar o download completo do fragmento. Para isso, cada fragmento foi dividido em \textit{chunks} de tamanho fixo e, em seguida, foi construída uma árvore de Merkle sobre esses \textit{chunks}. Em cada rodada, o auditor selecionou um subconjunto pseudoaleatório dos \textit{chunks}, enviou o desafio ao provedor e verificou a resposta a partir das provas de Merkle e da raiz registrada no manifesto.
+
+O primeiro grupo de testes avaliou o impacto da quantidade de \textit{chunks} desafiados na taxa de detecção. Para facilitar a configuração da política de auditoria, o parâmetro $q$ foi expresso como porcentagem do total de \textit{chunks} do fragmento. O cenário considerou um fragmento de 500 MB, \textit{chunk size} de 1 MB e perda artificial de 10\% dos \textit{chunks}. A detecção teórica foi calculada por $1-(1-p)^q$, em que $p$ representa a fração de \textit{chunks} removidos e $q$ representa o número de \textit{chunks} desafiados na rodada.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Detecção de perda parcial em um fragmento de 500 MB com \textit{chunk size} de 1 MB e perda de 10\%}
+  \label{tab:auditoria-deteccao}
+  \footnotesize
+  \begin{tabular}{r r r r r r}
+  \toprule
+  \textbf{$q$} &
+  \textbf{$q$ chunks} &
+  \textbf{Perda} &
+  \textbf{Detecção prática} &
+  \textbf{Detecção teórica} &
+  \textbf{Transferência média} \\
+  \midrule
+  5\%  & 25  & 10\% & 98,000\%  & 93,300\%  & 1,356\% \\
+  10\% & 50  & 10\% & 100,000\% & 99,615\%  & 1,618\% \\
+  15\% & 75  & 10\% & 100,000\% & 99,981\%  & 1,869\% \\
+  20\% & 100 & 10\% & 100,000\% & 99,999\%  & 1,802\% \\
+  \bottomrule
+  \end{tabular}
+\end{table}
+
+Os resultados da Tabela~\ref{tab:auditoria-deteccao} indicam que mesmo uma política de auditoria com apenas 5\% dos \textit{chunks} desafiados foi capaz de detectar a perda parcial em 98\% das rodadas, valor superior à estimativa teórica de 93,3\%. A partir de 10\% de \textit{chunks} desafiados, a detecção prática atingiu 100\% no cenário avaliado. Esse comportamento mostra que a auditoria probabilística é adequada para identificar falhas severas de custódia antes de uma tentativa real de recuperação dos dados podados. Além disso, a transferência média permaneceu inferior a 2\% do fragmento, evidenciando que o custo de comunicação da auditoria é substancialmente menor do que o download completo do fragmento.
+
+O segundo grupo de testes avaliou o custo operacional do mecanismo de auditoria em função do tamanho do fragmento e do tamanho dos \textit{chunks}. Nesse cenário, não foi introduzida perda de dados, pois o objetivo foi medir o custo do fluxo normal de auditoria. O parâmetro $q$ foi fixado em 20\% dos \textit{chunks} de cada fragmento. A métrica \textit{chunk/hash} representa o tempo para o auditor ou agente ler o fragmento, dividi-lo em \textit{chunks} e calcular o hash de cada \textit{chunk}. No benchmark atual, essa etapa foi executada em cada repetição para reconstruir a base da árvore de Merkle, razão pela qual seu custo cresce com o tamanho total do fragmento. A métrica \textit{provider} representa o tempo gasto pelo provedor para montar a resposta ao desafio, incluindo localizar e ler os \textit{chunks} solicitados, buscar as provas de Merkle correspondentes e assinar a resposta. A métrica \textit{verify} representa o tempo gasto pelo auditor para validar a assinatura do provedor e verificar, para cada \textit{chunk} recebido, se a prova de Merkle conduz à raiz registrada no manifesto.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Custo operacional da auditoria por prova de posse com $q=20\%$ e sem perda de dados}
+  \label{tab:auditoria-custo}
+  \footnotesize
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{r r r r r r r r}
+  \toprule
+  \textbf{Fragmento} &
+  \textbf{\textit{chunk size}} &
+  \textbf{Chunks} &
+  \textbf{$q$ chunks} &
+  \textbf{\textit{chunk/hash} ms} &
+  \textbf{\textit{provider} ms} &
+  \textbf{\textit{verify} ms} &
+  \textbf{Transferência} \\
+  \midrule
+  500 MB & 1 MB  & 500  & 100 & 389,220 & 103,530 & 135,330 & 20,006\% \\
+  500 MB & 4 MB  & 125  & 25  & 397,270 & 102,980 & 134,590 & 20,001\% \\
+  500 MB & 16 MB & 32   & 7   & 413,010 & 109,170 & 146,730 & 21,728\% \\
+  1 GB   & 1 MB  & 1024 & 205 & 792,080 & 212,330 & 275,990 & 20,026\% \\
+  1 GB   & 4 MB  & 256  & 52  & 812,300 & 214,380 & 280,230 & 20,314\% \\
+  1 GB   & 16 MB & 64   & 13  & 825,030 & 208,320 & 277,150 & 20,313\% \\
+  \bottomrule
+  \end{tabular}
+  }
+\end{table}
+
+Como apresentado na Tabela~\ref{tab:auditoria-custo}, o custo de preparação dos hashes cresce aproximadamente de acordo com o tamanho do fragmento, passando de cerca de 389--413 ms para fragmentos de 500 MB para cerca de 792--825 ms em fragmentos de 1 GB. Esse comportamento era esperado, pois a etapa percorre o fragmento inteiro para gerar os compromissos dos \textit{chunks}. Já os tempos de montagem da resposta pelo provedor e de verificação pelo auditor permanecem inferiores a 300 ms em todos os cenários avaliados. O custo de transferência acompanhou o valor definido para $q$, ficando próximo de 20\% do fragmento, com pequena elevação nos cenários de \textit{chunks} de 16 MB devido ao arredondamento do número de \textit{chunks} desafiados.
+
+Esses resultados reforçam a utilidade do mecanismo de prova de posse como complemento à recuperação completa. Enquanto a reconstrução dos dados podados depende do download de pelo menos $k$ fragmentos válidos, a auditoria permite verificar periodicamente a custódia de cada fragmento com custo controlado e parametrizável. Na prática, a rede pode ajustar $q$ conforme o nível de confiança desejado: valores menores reduzem transferência e custo operacional, enquanto valores maiores aumentam a probabilidade de detectar provedores que removeram parte dos dados sob sua responsabilidade.
+
+Os resultados também indicam que $q$ pode ser tratado como variável de política da rede, e não como valor fixo para todos os custodiantes. No cenário com perda artificial de 10\%, $q=10\%$ já alcançou detecção prática total, enquanto $q=5\%$ reduziu ainda mais a quantidade de dados transferidos, mas apresentou pequena redução na taxa de detecção. Assim, provedores com histórico confiável podem ser auditados com desafios mais leves, ao passo que custodiantes recém-adicionados, instáveis ou penalizados podem receber desafios maiores e rodadas mais frequentes até restabelecerem sua nota de confiança.
+
+\subsection{Ganho de Espaço}
+  
+Após realizar todas as etapas do protocolo, é possível avaliar o ganho de espaço obtido com a poda local dos dados em cada peer. No cenário em que a rede possuía aproximadamente 1 GB de dados, a poda física defensiva liberou cerca de 92,2\% do espaço ocupado no peer. Nesse processo, não são removidos dados necessários para a configuração e continuidade operacional da rede. São preservados os blocos iniciais, relacionados à criação e configuração do canal e ao deploy dos chaincodes, bem como os blocos finais, que mantêm o estado mais recente da rede após o intervalo podado. Além disso, os cabeçalhos dos blocos intermediários podados são preservados localmente. O restante dos dados pertencentes ao intervalo de poda é removido do peer, fragmentado por erasure coding e armazenado em servidores externos. 
+
+Outra métrica importante é o ganho real de espaço. O ganho apresentado anteriormente considera apenas a redução local no peer. No entanto, se o peer participar do grupo de poda, ele também deverá armazenar pelo menos um fragmento off-chain. Portanto, o ganho real corresponde ao espaço removido do peer menos o espaço ocupado pelo fragmento que esse peer passa a armazenar fora da blockchain. Nesse cenário, considerando erasure coding com k=6 e m=4, ou seja, 10 fragmentos no total, e assumindo que cada peer armazene apenas um fragmento, o ganho real estimado cai para aproximadamente 80,07\%. Esse valor pode variar de acordo com o número de organizações no grupo e com a distribuição dos fragmentos, pois esses fatores influenciam diretamente o tamanho e a quantidade de fragmentos armazenados por cada peer.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ganho de armazenamento obtido com a poda local}
+  \label{tab:ganho-armazenamento}
+  \begin{tabular}{p{0.34\linewidth} p{0.18\linewidth} p{0.38\linewidth}}
+  \toprule
+  \textbf{Métrica} & \textbf{Valor} & \textbf{Comentário} \\
+  \midrule
+  Redução local no peer &
+  92,2\% &
+  Representa o espaço liberado diretamente no armazenamento local do peer após a remoção dos \textit{blockfiles}. \\
+
+  Ganho real estimado &
+  80,07\% &
+  Considera que o peer também passa a armazenar um fragmento off-chain, reduzindo o ganho líquido obtido. \\
+
+  % Configuração de codificação &
+  % $k=6$, $m=4$ &
+  % O dado pode ser reconstruído com quaisquer 6 dos 10 fragmentos gerados. \\
+
+  % Total de fragmentos &
+  % 10 &
+  % Corresponde à soma dos fragmentos originais e redundantes, isto é, $n=k+m$. \\
+
+  % Tolerância a indisponibilidade &
+  % 4 fragmentos &
+  % A recuperação permanece possível mesmo com a perda ou indisponibilidade de até $m$ fragmentos. \\
+  \bottomrule
+  \end{tabular}
+  \end{table}
+
+\section{Conclusão}\label{sec:conclusao}
+Este trabalho apresentou uma arquitetura de poda colaborativa para Hyperledger Fabric que combina coordenação on-chain, fragmentação Reed-Solomon, armazenamento off-chain e auditoria por prova de posse. A proposta reduz o armazenamento local dos peers sem depender apenas da confiança nos custodiantes externos: os fragmentos podados permanecem associados a metadados verificáveis e podem ser auditados periodicamente por desafios probabilísticos sobre \textit{chunks}.
+
+Os resultados indicam que a poda física defensiva reduziu em 92,2\% o armazenamento local do peer no cenário avaliado, valor próximo ao reportado por soluções relacionadas para Fabric, como o SASLedger~\cite{sun2021sasledger}. Considerando que o peer também armazena um fragmento off-chain, o ganho líquido estimado foi de 80,07\%. Nos testes de auditoria, desafiar apenas 5\% dos \textit{chunks} detectou perda artificial de 10\% em 98\% das rodadas, enquanto desafios de 10\% ou mais alcançaram 100\% de detecção prática no cenário avaliado. Assim, a prova de posse complementa a recuperação completa ao identificar falhas de custódia com custo de comunicação configurável.
+
+As principais limitações decorrem do ambiente experimental local e da ausência de latência real entre organizações e provedores. Os testes validam o custo computacional das etapas principais e a detecção probabilística de perdas parciais, mas ainda não medem concorrência entre múltiplas organizações, variação de banda, indisponibilidade intermitente, falhas coordenadas ou o impacto de políticas de reparo em uma rede distribuída. Além disso, após a poda, o acesso a dados históricos passa a depender da localização, transferência e reconstrução de fragmentos externos. Como trabalhos futuros, pretende-se avaliar a abordagem em redes de maior escala, investigar políticas adaptativas para o parâmetro $q$ das auditorias e automatizar procedimentos de reparo e penalização quando falhas recorrentes reduzirem a confiança de um custodiante.
+
+O mecanismo de nota de confiança também deve ser compreendido como uma abstração inicial. Embora seja utilizado para orientar a escolha dos locais de armazenamento e auxiliar na reação a falhas de custódia, este trabalho não tem como objetivo definir um protocolo completo para cálculo, atualização e governança dessa métrica. Um mecanismo robusto demandaria a consideração de múltiplas variáveis, como histórico de disponibilidade, falhas em auditorias, diversidade de provedores, reputação dos custodiantes, aplicação de penalizações e possíveis comportamentos maliciosos. Dessa forma, a nota de confiança é tratada como uma diretriz de projeto voltada ao fortalecimento da confiança da rede, e não como uma contribuição central plenamente especificada.
+
+\bibliographystyle{sbc}
+\bibliography{references}
+
+
+\end{document}
