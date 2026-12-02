@@ -1,0 +1,564 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{cite}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\DeclareUnicodeCharacter{2212}{-}
+\graphicspath{{./}}
+
+\sloppy
+
+\title{Abordagem Genérica para Escalabilidade de Dados em Blockchain Privada por Meio de Poda}
+% Arquitetura de Poda Coordenada para Escalabilidade de Dados com Armazenamento Off-chain e Reed-Solomon
+
+% \author{\IEEEauthorblockN{Arthur G. C. Milanez}
+% \IEEEauthorblockA{Departamento de Informática e Estatística\\
+% Universidade Federal de Santa Catarina (UFSC)\\
+% Florianópolis -- SC -- Brazil\\
+% arthur.crippa@posgrad.ufsc.br}}
+
+\begin{document} 
+
+\maketitle
+
+\begin{abstract} \label{resumo}
+
+A expansão contínua do ledger em redes blockchain permissionadas impõe desafios de escalabilidade, especialmente quanto ao armazenamento local mantido pelos peers. Em plataformas como o Hyperledger Fabric, a replicação integral dos blocos entre as organizações participantes aumenta o consumo de disco e dificulta a operação de nós com recursos limitados. Este trabalho propõe e avalia uma arquitetura de poda colaborativa para Hyperledger Fabric, combinando coordenação on-chain entre organizações, exportação de intervalos históricos de blocos, codificação de apagamento baseada em Reed-Solomon, armazenamento off-chain de fragmentos e registro de metadados verificáveis na ledger. A proposta permite remover localmente blocos históricos de forma controlada, preservando evidências criptográficas e informações suficientes para reconstrução posterior. Para validar a abordagem, foi desenvolvido um protótipo funcional com chaincodes, agentes externos e scripts de experimentação. Os resultados indicam redução superior a 90\% no armazenamento local do peer em um dos cenários avaliados, mantendo a recuperabilidade dos dados podados a partir dos fragmentos armazenados externamente. Dessa forma, o trabalho demonstra a viabilidade de uma estratégia integrada para reduzir o custo de armazenamento em redes Hyperledger Fabric sem comprometer a verificação e a recuperação dos dados históricos.
+
+\end{abstract}
+
+\section{Introdução} \label{sec:introducao}
+
+Desde a publicação do trabalho de Satoshi Nakamoto, em 2008, a tecnologia \textit{blockchain} consolidou-se como base para sistemas distribuídos descentralizados e passou a ser aplicada em diferentes domínios, para além do mercado financeiro, incluindo saúde, cadeias de suprimentos e educação~\cite{nakamoto2008bitcoin, blockchain-industries}. Desde então, estudos têm sido conduzidos nessas e em outras áreas, resultando no surgimento constante de novas redes e aplicações baseadas em blockchain. Apesar dessa expansão, o avanço da tecnologia permanece condicionado por desafios técnicos e limitações práticas. Nesse contexto, um dos debates mais recorrentes na literatura é o chamado trilema da \textit{blockchain}, segundo o qual há dificuldade de otimizar simultaneamente segurança, descentralização e escalabilidade~\cite{werth2023review}. 
+
+A segurança da rede é definida pela resistência a ataques e comportamentos maliciosos, sendo garantida por mecanismos de imutabilidade dos dados e proteção criptográfica. A descentralização, por sua vez, é a participação na rede de forma igualitária por todos os seus integrantes, sem a presença de uma autoridade central. Já a escalabilidade diz respeito à capacidade da rede em lidar com um elevado volume de transações, seja em termos de processamento (vazão), latência ou armazenamento de dados. Este trabalho concentra-se especificamente nesta última dimensão, uma vez que o crescimento contínuo da blockchain impõe custos progressivamente maiores aos participantes da rede e dificulta a manutenção de arquiteturas descentralizadas em ambientes com restrições de recursos.
+
+Como cada novo bloco é permanentemente incorporado à cadeia, redes \textit{blockchain} tendem a apresentar crescimento indefinido do volume de dados ao longo do tempo. Como resultado, algumas redes podem atingir tamanhos extremamente elevados. A rede Bitcoin, por exemplo, já ultrapassou a marca de 650 GB~\cite{statistaBitcoinBlockchain}, enquanto a \textit{Ethereum} atinge aproximadamente 1,27 TB~\cite{etherium-data}. Esse crescimento de dados impõe limitações técnicas a dispositivos com recursos reduzidos, como é o caso de sistemas embarcados e aplicações em IoT. À medida que aumenta o número de nós que dependem de comunicação com \textit{full nodes} para consultar dados históricos, a infraestrutura da rede tende a ficar mais sobrecarregada, comprometendo o desempenho das operações.
+
+Em paralelo, a manutenção da disponibilidade dos dados exige, cada vez mais, estratégias que superem a dependência de um único provedor ou ambiente, razão pela qual o armazenamento distribuído em diferentes locais físicos e em múltiplas nuvens se mostra essencial. Esse cuidado tornou-se ainda mais evidente após os episódios de indisponibilidade de grandes provedores de nuvem registrados no final de 2025, quando interrupções significativas afetaram serviços críticos em escala global, demonstrando que nem mesmo infraestruturas amplamente consolidadas estão imunes a falhas~\cite{aws2025outage}. Nesse contexto, a adoção de arquiteturas distribuídas deixa de ser mera opção técnica e passa a constituir requisito estratégico para garantir confiabilidade de acesso aos dados.
+
+Diversas abordagens têm sido propostas para mitigar esse problema, incluindo estratégias de particionamento, \textit{erasure coding}, \textit{pruning}, armazenamento \textit{off-chain} e manutenção de compromissos criptográficos. Entretanto, tais soluções costumam tratar esses elementos de forma isolada ou priorizar apenas uma dimensão do problema, como a economia de espaço local, a tolerância a falhas ou a verificabilidade. Ainda permanece, portanto, uma lacuna quanto à integração desses mecanismos em uma arquitetura única que permita reduzir o armazenamento exigido por nó sem abdicar de integridade, recuperabilidade e controle distribuído.
+
+Diante desse cenário, este trabalho propõe uma arquitetura de gerenciamento de dados históricos para redes \textit{blockchain} permissionadas, combinando poda consensual de dados, armazenamento \textit{off-chain}, codificação por \textit{erasure coding} e mecanismos de verificação criptográfica. A arquitetura é descrita em termos gerais, mas sua instanciação e avaliação experimental são realizadas no contexto do Hyperledger Fabric. A proposta busca reduzir a necessidade de armazenamento local pelos nós, preservando a possibilidade de recuperação dos dados e mitigando a dependência de um único ambiente de armazenamento externo. Para isso, adota-se uma estratégia em que os dados elegíveis à poda são fragmentados, distribuídos entre provedores externos e representados localmente por compromissos criptográficos, de modo a manter a integridade e a auditabilidade das informações.
+
+As principais contribuições deste trabalho são: (i) a proposição de uma arquitetura integrada para redução do armazenamento local em redes \textit{blockchain}; (ii) a combinação estruturada de poda consensual, armazenamento \textit{off-chain}, \textit{erasure coding} e mecanismos de verificabilidade; e (iii) a implementação de uma prova de conceito com o objetivo de avaliar a viabilidade da abordagem em ambiente permissionado.
+
+\subsection{Organização} \label{subsec:organizacao}
+
+
+\section{Revisão da Literatura}\label{sec:rsl}
+
+A fim de compreender os desafios e soluções relacionados à escalabilidade e ao armazenamento em redes \textit{blockchain}, é crucial considerar estudos anteriores que sugerem estratégias inovadoras nesse cenário. Portanto, nesta seção, apresenta-se uma visão geral das técnicas mais comuns empregadas para otimizar o uso de espaço, aprimorar a performance da rede e lidar com a presença de nós maliciosos, com ênfase particular em esquemas de codificação e estratégias de armazenamento \textit{off-chain}.
+
+% \subsection{Trabalhos Relacionados}\label{subsec:trabalhos-relacionados-preliminares}
+%% BFT-Store
+% Em  \cite{qi2020reliable}, os autores utilizam a técnica de \textit{erasure coding}, baseada no algoritmo matemático de Reed-Solomon, para propor um método alternativo de armazenamento de dados em redes \textit{blockchain}. Nessa abordagem, os blocos são divididos em fragmentos menores, sendo que cada nó armazena apenas um fragmento, em vez do bloco completo. O trabalho também introduz um processo de recodificação da rede quando novos nós são adicionados, fazendo com que o cálculo do número de participantes maliciosos seja alterado, exigindo uma redistribuição dos dados. Isso resulta em alta complexidade para reiniciar a rede.
+
+% % PartitionChain
+% Zhengyi Du et al, em \cite{du2021partitionchain}, empregam uma estratégia semelhante para armazenamento de dados em redes \textit{blockchain} ao dividir os blocos em pequenos fragmentos, chamados de \textit{chunks}, os quais são distribuídos entre os nós. Assim como o BFT-Store, o PartitionChain também combina o algoritmo de Reed-Solomon com o protocolo PBFT para reduzir o espaço de armazenamento exigido por nó. Enquanto o BFT-Store deixa certas questões em aberto, o PartitionChain soluciona essas lacunas ao oferecer um processo simplificado de reinicialização da rede, eliminar a dependência de terceiros e introduzir mecanismos para punir e expulsar nós maliciosos.
+
+% % CUB
+% Nem todo nó em uma rede \textit{blockchain} se preocupa com o estado global do sistema, e em muitos casos, um nó está interessado apenas em dados relevantes para suas necessidades específicas. Esse cenário torna vantajoso que múltiplos nós compartilhem o mesmo \textit{ledger}. Zihuan Xu et al., em \cite{xu2018cub}, propõem a criação de uma nova unidade chamada Unidade de Consenso (UC), na qual os nós são obrigados a se organizarem dentro dessa nova estrutura. Vários nós devem pertencer à mesma UC e compartilhar sua capacidade de armazenamento. Diferente dos métodos tradicionais que fragmentam os blocos em partes menores, essa abordagem distribui blocos inteiros entre os participantes da unidade de consenso, assegurando que cada UC armazene ao menos todos os blocos presentes na \textit{ledger}.
+
+% % SASLedger
+% Haoli Sun, em \cite{sun2021sasledger}, afirma que a maioria das abordagens existentes sobre armazenamento \textit{off-chain}, se concentram na redução do tamanho dos dados antes de integrá-los à blockchain. O autor então propõe uma abordagem inversa: os dados são inicialmente armazenados na rede e, posteriormente, removidos e transferidos para um servidor remoto. Apenas um comprometimento criptográfico dos dados permanece nos nós, garantindo a integridade dos dados armazenados externamente.
+% Para assegurar essa integridade, a solução utiliza o conceito de Vector Commitment, que funciona de maneira semelhante a uma árvore de Merkle, onde o \textit{hash} raiz atua como compromisso, e os \textit{hashes} complementares funcionam como provas. Além disso, a abordagem emprega o conceito de Unidade de Consenso, como introduzido em trabalhos anteriores, a fim de evitar a sobrecarga da rede.
+
+% Apesar dos avanços apresentados, observa-se que as soluções existentes tratam de forma isolada aspectos como redução de armazenamento, tolerância a falhas e gerenciamento de dados off-chain. Em particular, há uma lacuna na integração entre mecanismos de poda de dados e garantias eficientes de recuperação distribuída em ambientes \textit{blockchain} permissionados. Nesse contexto, este trabalho propõe uma abordagem que combina poda de dados, erasure code, Hyperledger Fabric e mecanismos consensuais, visando superar essas limitações.
+
+%% ========================================================================================================== %%
+
+\subsection{Trabalhos Relacionados}\label{subsec:trabalhos-selecionados}
+
+A replicação integral dos blocos em todos os nós é uma das principais causas do crescimento do custo de armazenamento em redes \textit{blockchain}. Por esse motivo, diversos trabalhos propõem mecanismos para reduzir a quantidade de dados mantida localmente por cada nó, seja por meio de particionamento, codificação de apagamento, unidades de consenso ou armazenamento \textit{off-chain}. Esta seção discute os trabalhos mais próximos da proposta deste trabalho e destaca as lacunas ainda existentes em relação à poda colaborativa em redes Hyperledger Fabric.
+
+Qi et al. \cite{qi2020reliable} propõem o BFT-Store, um mecanismo de particionamento de armazenamento para blockchains permissionadas baseado em \textit{erasure coding}. A proposta combina codificação Reed-Solomon com tolerância a falhas bizantinas, reduzindo a complexidade de armazenamento por bloco de $O(n)$, no modelo de replicação completa, para $O(1)$. Em vez de cada nó armazenar uma cópia integral de todos os blocos, os dados são codificados em fragmentos distribuídos entre os nós, mantendo redundância suficiente para reconstrução posterior.
+
+Apesar de sua relevância, o BFT-Store atua como uma modificação estrutural do mecanismo de armazenamento da blockchain e foi implementado sobre o Tendermint, com forte acoplamento ao modelo BFT da plataforma. Dessa forma, a proposta não trata diretamente da realidade operacional do Hyperledger Fabric, em que os blocos já estão persistidos em \textit{blockfiles}, os peers possuem bancos auxiliares como \textit{state database}, \textit{history database} e índices, e a remoção física precisa respeitar a estrutura interna do ledger. Diferentemente do BFT-Store, este trabalho não propõe substituir o mecanismo de armazenamento da blockchain desde sua origem. Em vez disso, propõe um fluxo de poda posterior e controlada, no qual um intervalo de blocos já existente é aprovado por um grupo de organizações, exportado, fragmentado, registrado e então removido localmente de forma conservadora.
+
+Du et al. \cite{du2021partitionchain} propõem o PartitionChain, também voltado a blockchains permissionadas, como uma evolução de propostas baseadas em Reed-Solomon e BFT. O trabalho identifica limitações do BFT-Store, como a complexidade de reinicialização quando o número de nós varia, a sobrecarga computacional na recuperação dos dados e o alto volume de comunicação entre participantes. Para mitigar esses problemas, o PartitionChain particiona os blocos em unidades menores, aplica codificação Reed-Solomon sobre esses fragmentos e utiliza assinaturas agregadas para reduzir custos de verificação e eliminar a dependência de terceiros confiáveis. Além disso, o trabalho introduz mecanismos de reputação para identificar e penalizar nós maliciosos. 
+
+Embora o PartitionChain avance em relação ao BFT-Store, sua contribuição permanece centrada em um novo esquema de armazenamento distribuído para blockchains permissionadas, assumindo que o armazenamento dos blocos será conduzido segundo essa estratégia. A proposta não aborda a poda física de ledgers Hyperledger Fabric já existentes, nem discute como coordenar a decisão de poda entre organizações usando contratos inteligentes da própria rede. O presente trabalho cobre essa lacuna ao implementar uma coordenação on-chain por meio da chaincode, na qual as organizações propõem, respondem e finalizam grupos de poda antes da fragmentação e remoção local. Além disso, a avaliação experimental considera não apenas o custo da codificação Reed-Solomon, mas também o custo de exportação dos blocos, o impacto no armazenamento do peer e a possibilidade de reconstrução do dataset a partir dos fragmentos armazenados externamente.
+
+Xu et al. \cite{xu2018cub} apresentam o CUB, um esquema baseado em Unidades de Consenso (\textit{Consensus Units} -- CUs). Nesse modelo, os nós são organizados em grupos, e cada unidade de consenso mantém coletivamente ao menos uma cópia completa da blockchain. Diferentemente das abordagens baseadas em Reed-Solomon, o CUB não fragmenta os blocos em partes codificadas; em vez disso, distribui blocos inteiros entre os participantes da unidade. A proposta define ainda o problema de otimização de alocação de blocos, buscando utilizar melhor o espaço disponível e reduzir o custo de consulta.
+
+A principal diferença em relação a este trabalho está no nível de atuação da proposta. O CUB reorganiza o armazenamento em unidades que compartilham blocos inteiros, enquanto este trabalho propõe um mecanismo de poda de intervalos históricos, no qual os blocos removidos são preservados como um dataset verificável e fragmentado por codificação de apagamento. Além disso, no CUB a unidade de consenso precisa garantir coletivamente a disponibilidade dos blocos, mas não há um fluxo explícito de aprovação de poda, registro on-chain de fragmentos, armazenamento off-chain e reconstrução posterior. A proposta deste trabalho aproxima-se do CUB no sentido de explorar cooperação entre participantes, mas difere ao aplicar essa cooperação especificamente ao processo de poda e recuperação de dados históricos em Hyperledger Fabric.
+
+Sun et al. \cite{sun2021sasledger} propõem o SASLedger, uma solução de armazenamento escalável baseada no Hyperledger Fabric. Nesse trabalho, os dados são inicialmente gravados na blockchain e,  posteriormente, transferidos para um servidor remoto. Os peers mantêm apenas compromissos criptográficos, baseados em \textit{Vector Commitments}, para verificar a integridade dos dados armazenados externamente. A proposta também utiliza o conceito de Unidade de Consenso, de modo que um servidor remoto associado a cada unidade armazene os blocos removidos dos peers. Os autores reportam redução significativa no armazenamento de blocos em comparação ao Hyperledger Fabric original.
+
+O SASLedger é o trabalho mais próximo deste trabalho por também atuar sobre o Hyperledger Fabric e por considerar a transferência posterior de blocos para armazenamento externo. Entretanto, há diferenças relevantes. Primeiro, o SASLedger depende de servidores remotos associados às unidades de consenso, enquanto este trabalho distribui fragmentos entre organizações participantes usando Reed-Solomon, reduzindo a dependência de uma única cópia externa. Segundo, o SASLedger concentra-se na substituição do armazenamento local por compromissos criptográficos e na adaptação das consultas aos blocos remotos, enquanto este trabalho enfatiza o ciclo operacional de poda: formação do grupo, definição do plano de fragmentação, exportação dos blocos, geração de manifesto, armazenamento off-chain dos fragmentos, registro de metadados na ledger e reconstrução posterior. Terceiro, este trabalho avalia explicitamente a poda física conservadora dos \textit{blockfiles} do Fabric, removendo apenas arquivos inteiramente contidos no intervalo podado e preservando informações necessárias para auditoria, como cabeçalhos dos blocos.
+
+Liu et al. \cite{liu2022ringoverlap} propõem o Ring-Overlap, um mecanismo de escalabilidade de armazenamento voltado especificamente ao Hyperledger Fabric. A proposta parte da observação de que, em redes Fabric tradicionais, todos os peers de um mesmo canal armazenam uma cópia completa dos blocos, o que leva ao crescimento contínuo do armazenamento local. Para reduzir esse custo, os autores organizam os peers em clusters e fazem com que cada cluster armazene apenas uma fração dos blocos da rede. Dentro de cada cluster, os blocos são distribuídos entre os nós de forma sobreposta, seguindo uma estrutura em anel, de modo que cada bloco possua múltiplas cópias e a rede tolere a falha de parte dos nós sem perda de integridade dos dados.
+
+Diferentemente de abordagens baseadas em codificação de apagamento, o Ring-Overlap não fragmenta os blocos com Reed-Solomon, mas distribui blocos inteiros ou partes do histórico entre peers de acordo com regras de alocação. O trabalho também mantém o \textit{world state} integral nos peers, concentrando a redução de armazenamento nos dados de blocos, uma distinção relevante para redes Hyperledger Fabric, nas quais o ledger é composto tanto pelo histórico imutável quanto pelo banco de estado atual.
+
+Embora o Ring-Overlap esteja mais próximo do contexto deste trabalho por atuar sobre Hyperledger Fabric, sua abordagem difere da proposta aqui apresentada. O Ring-Overlap modifica o modelo de armazenamento da rede para que os blocos já sejam distribuídos parcialmente entre os peers durante a operação normal do sistema. Em contraste, este trabalho trata a poda como um processo posterior e colaborativo, aplicado a intervalos históricos já persistidos. Além disso, a proposta deste trabalho combina aprovação on-chain entre organizações, exportação dos blocos, geração de um dataset verificável, fragmentação Reed-Solomon, armazenamento off-chain distribuído, registro dos metadados dos fragmentos na ledger e remoção física conservadora dos \textit{blockfiles} locais. Assim, enquanto o Ring-Overlap busca reduzir a redundância nativa do armazenamento do Fabric, este trabalho investiga um ciclo completo de poda, preservação e reconstrução de dados históricos.
+
+Dessa forma, os trabalhos relacionados mostram que a redução de armazenamento em blockchains pode ser alcançada por diferentes estratégias, como particionamento, unidades de consenso,  codificação e armazenamento off-chain. No entanto, permanece uma lacuna em relação a mecanismos práticos de poda colaborativa para redes Hyperledger Fabric já em operação. Em particular, os trabalhos analisados não integram, em um único fluxo experimental, a coordenação on-chain entre organizações, a fragmentação Reed-Solomon de intervalos históricos, o registro verificável dos fragmentos na ledger, a poda física local dos blockfiles e a reconstrução posterior dos dados podados. Este trabalho busca preencher essa lacuna ao propor e avaliar um protótipo de poda colaborativa que preserva a arquitetura básica do Hyperledger Fabric e opera sobre seus artefatos reais de armazenamento.
+
+\section{Fundamentação Teórica}\label{sec:fundamentacao-teorica}
+
+Esta seção apresenta os conceitos fundamentais necessários para compreensão da arquitetura proposta, com ênfase nos aspectos relacionados ao armazenamento de dados em redes \textit{blockchain}, mecanismos de verificabilidade e técnicas de fragmentação e distribuição de dados.
+
+\subsection{Primitivas Criptográficas}
+\label{subsec:primitivas-criptograficas}
+
+Primitivas criptográficas consistem em mecanismos utilizados para garantir propriedades essenciais de segurança em sistemas computacionais, tais como confidencialidade, integridade, autenticidade e não repúdio. Entre as principais primitivas usadas em sistemas distribuídos e redes \textit{blockchain} destacam-se as funções de resumo criptográfico, criptografia de chave pública e as assinaturas digitais.
+
+As funções de resumo criptográfico, também chamadas de funções \textit{hash}, recebem como entrada um dado de tamanho arbitrário e produzem uma saída de tamanho fixo, denominada valor de \textit{hash}. Para uso criptográfico, deve ser computacionalmente inviável reconstruir o dado original a partir do \textit{hash}, encontrar outro dado que produza o mesmo resumo de um dado específico, ou encontrar duas entradas distintas com o mesmo valor de saída. Essas propriedades tornam as funções \textit{hash} adequadas para mecanismos de segurança computacional~\cite{stallings1995network}.
+
+A criptografia de chave pública, por sua vez, baseia-se no uso de um par de chaves: uma chave pública, que pode ser divulgada, e uma chave privada, que deve ser mantida em sigilo por seu titular. Esse modelo permite, entre outras aplicações, a criação de assinaturas digitais. Uma assinatura digital é gerada com a chave privada do emissor e pode ser verificada por qualquer participante que possua a correspondente chave pública. Dessa forma, esse mecanismo permite autenticar a origem de uma mensagem e verificar se seu conteúdo foi alterado após a assinatura~\cite{stinson2005cryptography}.
+
+Neste trabalho, tais primitivas são utilizadas principalmente para garantir integridade, autenticidade e verificabilidade dos dados. Funções de resumo criptográfico são empregadas como compromissos criptográficos, permitindo verificar a integridade de dados mesmo quando armazenados fora da cadeia. Já as assinaturas digitais são utilizadas para autenticação de participantes e validação de operações, assegurando que apenas entidades autorizadas possam propor e validar alterações no sistema.
+
+\subsection{Codificação por \textit{Erasure Coding}}\label{subsec:erasure-coding}
+
+A codificação por \textit{erasure coding} é uma técnica utilizada para fragmentação e redundância de dados em sistemas distribuídos. Nesse modelo, um dado $D$ é dividido em $k$ fragmentos originais, a partir dos quais são gerados $m$ fragmentos redundantes, totalizando $n = k + m$ fragmentos.
+
+A principal propriedade dessa técnica é que o dado original pode ser reconstruído a partir de qualquer subconjunto de pelo menos $k$ fragmentos. Formalmente, seja $F = \{f_1, f_2, ..., f_n\}$ o conjunto de fragmentos gerados, então $D$ pode ser recuperado se existir um subconjunto $F' \subseteq F$ tal que $|F'| \geq k$. Essa abordagem permite tolerar falhas ou indisponibilidade de até $m$ fragmentos, reduzindo a dependência de um único ponto de armazenamento e aumentando a robustez do sistema~\cite{li2013erasure}.
+
+\subsection{\textit{Blockchain}}\label{subsec:blockchain}
+
+O termo \textit{blockchain} refere-se a uma estrutura de dados que se organiza através de uma cadeia de blocos que se ligam por meio de funções \textit{hash}. Cada bloco armazena um conjunto de dados, isso inclui o \textit{hash} do bloco anterior, formando uma cadeia ininterrupta que assegura a integridade e a autenticidade dos dados. A alteração de qualquer informação em um bloco altera o seu próprio \textit{hash} e consequentemente o conteúdo do bloco seguinte~\cite{nakamoto2008bitcoin, zheng2018blockchain}.
+
+\subsection{Categorias de Redes Blockchain}\label{subsec:categorias-blockchain}
+\textit{Blockchains} Públicas: Geralmente caracterizam-se por serem não permissionadas, ou seja, qualquer indivíduo pode participar da rede livremente, sem a necessidade de autorização prévia. Nesses sistemas, os participantes têm, em geral, permissão para ler e propor alterações no estado da rede, o que inclui a validação e a inserção de novos blocos.
+
+\textit{Blockchains} Privadas: A participação em uma rede \textit{blockchain} privada requer aprovação de uma entidade ou de um grupo responsável pela rede. Geralmente os participantes têm conhecimento da identidade dos outros integrantes e o acesso aos dados é restrito, característica útil para aplicações que lidam com informações sensíveis. Além disso, por se tratar de um ambiente controlado, é possível estabelecer regras personalizadas que atendam às necessidades específicas de um determinado grupo~\cite{zheng2017overview}.
+
+\subsection{Armazenamento \textit{Off-chain}}
+\label{subsec:offchain}
+
+O armazenamento \textit{off-chain} consiste na manutenção de dados fora da \textit{blockchain}, preservando na cadeia apenas informações mínimas de referência, autenticação ou verificação. Em vez de registrar integralmente determinado conteúdo no \textit{ledger}, o sistema armazena esse conteúdo em uma infraestrutura externa, enquanto a \textit{blockchain} mantém apenas elementos capazes de representar ou vincular aquele dado, como identificadores, endereços de localização ou compromissos criptográficos. Essa abordagem permite reduzir significativamente o volume de dados armazenados localmente pelos nós.
+
+Essa técnica é especialmente útil em cenários nos quais os dados possuem grande volume ou crescimento contínuo, como arquivos, documentos, imagens, registros históricos extensos ou conjuntos de blocos já consolidados. Nesses casos, manter apenas uma representação compacta do dado na \textit{blockchain} permite preservar a rastreabilidade e a vinculação lógica entre o conteúdo externo e o estado da rede, sem exigir que todos os participantes armazenem localmente o objeto completo~\cite{wang2025surveyoffchain}.
+
+\subsection{\textit{Hyperledger Fabric}}\label{subsec:hlf}
+
+O \textit{Hyperledger Fabric} é uma plataforma de blockchain permissionada e privada desenvolvida no contexto do projeto \textit{Hyperledger}. Diferente das \textit{blockchains} públicas, o Fabric foi criado para atender às necessidades de ambientes corporativos, nos quais os participantes são identificáveis, possibilitando o controle de acesso e o sigilo das transações. A arquitetura do \textit{Hyperledger Fabric} permite que diferentes componentes do sistema sejam configurados e adaptados conforme os requisitos específicos da aplicação. Essa plataforma foi utilizada para realização dos testes apresentados na seção \ref{sec:testes}~\cite{hlf-introduction}.
+
+\section{Proposta}\label{sec:proposta}
+
+Esta seção apresenta a arquitetura proposta para mitigação do problema de escalabilidade de armazenamento em redes \textit{blockchain}. A proposta parte da premissa de que a manutenção integral do \textit{ledger} por todos os nós, embora favoreça redundância e verificabilidade, torna-se progressivamente mais custosa à medida que a rede cresce. Em consequência, o aumento contínuo do volume de dados pode restringir a participação de nós com recursos limitados e comprometer, na prática, a descentralização do sistema.
+
+Com o objetivo de enfrentar esse problema, propõe-se um \textit{framework} de gerenciamento de dados históricos que combina um protocolo consensual de poda, codificação de apagamento e armazenamento \textit{off-chain}. A abordagem busca reduzir o volume de dados mantido localmente pelos nós sem eliminar a possibilidade de verificação e reconstrução posterior dos dados removidos. A rede tende a ser amplamente consensual, de modo que a maioria das decisões, como o momento apropriado para a realização de uma poda, seja tomada de forma colaborativa entre os participantes da rede blockchain. Além disso, busca-se manter uma abordagem genérica quanto ao armazenamento dos dados removidos pela poda, delegando a cada nó a autonomia para decidir o local onde o armazenamento será feito, desde que respeitem as regras da rede. A Figura~\ref{fig:fluxograma} ilustra, de forma resumida, o fluxo geral da proposta, com o objetivo de auxiliar a compreensão do leitor. 
+
+% \begin{figure}[htbp]
+%     \centering
+%     \includegraphics[width=0.8\linewidth]{images/Fluxograma.png}
+%     \caption{Fluxograma geral da proposta}
+%     \label{fig:fluxograma}
+% \end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+      font=\footnotesize,
+      node distance=0.5cm,
+      block/.style={
+          draw,
+          rounded corners=4pt,
+          align=left,
+          text width=0.75\columnwidth,
+          minimum height=1cm,
+          inner sep=4pt
+      },
+      line/.style={-{Latex[length=2mm]}, thick}
+  ]
+
+  \node[block] (s1) {1. Proposição da poda de um intervalo de blocos};
+  \node[block, below=of s1] (s2) {2. Aprovação das organizações e formação do grupo de poda};
+  \node[block, below=of s2] (s3) {3. Exportação do conjunto de blocos elegível};
+  \node[block, below=of s3] (s4) {4. Fragmentação por \textit{erasure coding} e geração do manifesto};
+  \node[block, below=of s4] (s5) {5. Armazenamento \textit{off-chain} distribuído dos fragmentos};
+  \node[block, below=of s5] (s6) {6. Registro on-chain dos metadados e compromissos criptográficos};
+  \node[block, below=of s6] (s7) {7. Remoção local dos \textit{blockfiles} elegíveis};
+  \node[block, below=of s7] (s8) {8. Auditoria e recuperação futura a partir de pelo menos $k$ fragmentos};
+
+  \draw[line] (s1) -- (s2);
+  \draw[line] (s2) -- (s3);
+  \draw[line] (s3) -- (s4);
+  \draw[line] (s4) -- (s5);
+  \draw[line] (s5) -- (s6);
+  \draw[line] (s6) -- (s7);
+  \draw[line] (s7) -- (s8);
+
+  \end{tikzpicture}
+  \caption{Fluxo do processo de poda colaborativa}
+  \label{fig:fluxograma}  
+\end{figure}
+
+A proposta foi pensada para ambientes permissionados, nos quais os participantes da rede são identificáveis e mantêm inicialmente uma cópia completa dos dados registrados no \textit{ledger}. No contexto deste trabalho, essa premissa é instanciada no Hyperledger Fabric, em que os peers armazenam localmente o histórico de blocos do canal. Essa característica permite que, após a aprovação da poda, os nós possam gerar fragmentos a partir do mesmo conjunto de dados original, sem necessidade de redistribuição integral do conteúdo entre os participantes.
+
+\subsection{Visão Geral da Arquitetura}
+\label{subsec:visao-geral-proposta}
+
+A arquitetura proposta organiza o processo de gerenciamento dos dados em cinco etapas principais. Inicialmente, os dados são registrados e mantidos integralmente na \textit{blockchain}, conforme o funcionamento regular da rede. Quando um nó compromete um valor pré-estabelecido pela rede de $X\%$ do seu armazenamento local com dados da \textit{ledger}, ele pode propor a poda de um conjunto de dados previamente definido. Uma vez aprovada, a poda desencadeia a fase de codificação e distribuição, na qual os dados são fragmentados por \textit{erasure coding} e distribuídos entre provedores externos validados pela rede. Após essa etapa, a cópia integral dos dados pode ser removida localmente pelos nós aderentes ao protocolo, permanecendo no \textit{ledger} apenas os metadados necessários para verificabilidade, auditoria e reconstrução. Por fim, os dados podados podem ser auditados periodicamente e recuperados sob demanda a partir de um subconjunto mínimo de fragmentos válidos.
+
+Essa arquitetura busca separar duas funções tradicionalmente concentradas na \textit{blockchain}: a função de registro imutável e a função de custódia integral dos dados. Na proposta, a cadeia permanece responsável pela imutabilidade, rastreabilidade e verificabilidade criptográfica, enquanto a custódia dos dados podados passa a ser realizada de forma distribuída em armazenamento externo.
+
+\subsection{Poda dos Dados e Nota de Confiança}
+
+A poda não é tratada como uma decisão puramente local e unilateral. Qualquer \textit{peer} participante da rede pode propor a poda de dados históricos, desde que esses dados atendam às políticas de elegibilidade definidas pela aplicação, como idade mínima, consolidação do bloco ou ultrapassagem de um limiar de armazenamento local. No contexto deste trabalho, a poda é definida logicamente sobre intervalos de blocos históricos da \textit{ledger}, e não sobre transações individuais.
+
+Essa distinção é importante no Hyperledger Fabric, pois os blocos são persistidos localmente em arquivos denominados \textit{blockfiles}. Assim, embora a proposta de poda seja expressa como um intervalo de blocos, sua efetivação física ocorre apenas sobre os \textit{blockfiles} inteiramente contidos nesse intervalo. Dessa forma, o protocolo preserva o intervalo selecionado em um conjunto de dados recuperável e remove localmente apenas os arquivos elegíveis, evitando modificações parciais em arquivos que contenham blocos fora do intervalo autorizado.
+
+A autorização da poda depende de uma política de aprovação configurável pela rede. Essa política define o quórum mínimo necessário para que uma proposta seja aceita, podendo exigir, por exemplo, a aprovação de uma fração dos participantes, da maioria das organizações ou de um conjunto específico de entidades autorizadas. Uma vez atingido o quórum definido, a proposta é considerada aprovada e os \textit{peers} aderentes ao protocolo podem executar as etapas de preservação, fragmentação, registro dos metadados e remoção local dos \textit{blockfiles} elegíveis.
+
+% A proposta assume um modelo de rede permissionada, no qual as organizações participantes são identificáveis e sujeitas a regras de governança. Nesse modelo, espera-se que os \textit{peers} atuem de acordo com o interesse coletivo da rede, uma vez que comportamentos maliciosos podem ser atribuídos à organização responsável e tratados por mecanismos administrativos, como revogação de credenciais, remoção do participante ou alteração das políticas de acesso. Assim, a segurança do protocolo depende da premissa de que participantes maliciosos não sejam capazes de atingir o quórum de aprovação definido pela política da rede. Enquanto essa condição for satisfeita, nós maliciosos isolados não conseguem autorizar unilateralmente uma poda nem comprometer a disponibilidade dos dados preservados.
+
+Na fase de proposição, o \textit{peer} proponente submete à rede um pedido de poda contendo o intervalo de blocos candidatos à remoção, os parâmetros pretendidos para preservação dos dados e as informações necessárias para a formação do grupo de \textit{peers} que serão favoráveis à proposta, denominado de grupo de poda. Durante a fase de aprovação, os demais participantes avaliam a proposta. Uma vez aprovada, forma-se um grupo de poda responsável pela preservação dos dados, pela geração ou custódia dos fragmentos e pela indicação dos locais de armazenamento \textit{off-chain}. Cada integrante do grupo declara o local onde armazenará o fragmento sob sua responsabilidade, gerando uma lista. A composição desses destinos contribui para a diversidade de armazenamento e reduz a dependência de um único provedor ou ambiente externo. Antes da execução definitiva da poda, os locais informados são avaliados conforme critérios de confiança definidos pela rede.
+
+Os locais presentes na lista devem estar previamente cadastrados na rede e avaliados pelos participantes da \textit{blockchain}. A proposta, então, considera um mecanismo de avaliação dos locais de armazenamento externos utilizados para custodiar os fragmentos. Esse mecanismo é representado por uma nota de confiança associada a cada provedor ou ambiente de armazenamento registrado na rede. A nota de confiança não é tratada como uma garantia absoluta de segurança, mas como um critério de governança utilizado para reduzir a probabilidade de concentração dos fragmentos em provedores pouco confiáveis ou historicamente instáveis.
+
+A nota de confiança é definida por uma política configurável da rede e pode considerar critérios como disponibilidade declarada, durabilidade esperada dos dados, histórico de incidentes, mecanismos de segurança oferecidos, suporte a criptografia, controle de acesso, localização geográfica, diversidade administrativa e resultados de auditorias anteriores. Cada critério pode receber um peso conforme os requisitos da aplicação, permitindo que diferentes redes ajustem a avaliação dos provedores de acordo com seu próprio modelo de risco.
+
+Formalmente, seja $P_i$ um provedor de armazenamento externo e seja $S_i$ sua nota de confiança. Essa nota pode ser calculada como uma média ponderada dos critérios avaliados:
+
+\begin{equation}
+S_i = \sum_{j=1}^{r} w_j \cdot c_{ij}
+\end{equation}
+
+em que $c_{ij}$ representa a pontuação atribuída ao provedor $P_i$ no critério $j$, $w_j$ representa o peso desse critério e $\sum_{j=1}^{r} w_j = 1$. A rede pode definir um limiar mínimo $S_{\min}$ para que um provedor seja considerado apto a participar de uma operação de poda.
+
+Durante a avaliação de uma proposta, os provedores indicados pelos participantes do grupo de poda são verificados em relação a esse limiar mínimo. Uma proposta pode ser rejeitada caso os fragmentos sejam destinados a provedores cuja nota esteja abaixo do valor exigido pela política da rede ou caso haja concentração excessiva de fragmentos em um mesmo provedor, organização ou domínio administrativo. Dessa forma, a nota de confiança atua em conjunto com regras de diversidade, buscando reduzir a dependência de um único ponto de falha.
+
+A nota de confiança também pode ser atualizada ao longo do tempo. Incidentes de indisponibilidade, falhas de recuperação, violações de segurança ou reprovações em auditorias podem reduzir a nota de um provedor. Por outro lado, disponibilidade consistente e respostas bem-sucedidas a verificações periódicas podem manter ou elevar sua avaliação. Assim, a confiança atribuída aos ambientes externos não é estática, mas evolui conforme o comportamento observado durante a operação da rede.
+
+% A detecção e a remoção administrativa de organizações maliciosas não são o foco principal deste trabalho, sendo tratadas como mecanismos de governança externos ao protocolo de poda.
+
+\subsection{Codificação e Distribuição dos Dados}
+\label{subsec:codificacao-distribuicao-proposta}
+
+Na etapa de execução, o conjunto de dados $D$ é submetido a um esquema de \textit{erasure coding}. Inicialmente, $D$ é dividido em $k$ fragmentos originais e, em seguida, são gerados $m$ fragmentos redundantes, totalizando $n = k + m$ fragmentos:
+
+\begin{equation}
+n = k + m
+\end{equation}
+
+Seja $F=\{f_1, f_2, \dots, f_n\}$ o conjunto de fragmentos gerados. O dado original pode ser reconstruído a partir de qualquer subconjunto $F' \subseteq F$ tal que:
+
+\begin{equation}
+|F'| \geq k
+\end{equation}
+
+Essa propriedade permite tolerar a indisponibilidade simultânea de até $m$ fragmentos sem perda de recuperabilidade.
+
+Na proposta, a geração dos fragmentos é distribuída entre os participantes do grupo de poda. Como os nós mantêm inicialmente o conteúdo integral no \textit{ledger}, cada participante autorizado pode derivar localmente o fragmento sob sua responsabilidade a partir do mesmo conjunto de dados original. Para que esse processo seja consistente, a fragmentação deve ser determinística: todos os participantes devem utilizar o mesmo intervalo de blocos, a mesma ordenação dos dados exportados, os mesmos parâmetros $k$ e $m$, o mesmo algoritmo de codificação e o mesmo mapeamento entre índices de fragmentos e participantes responsáveis.
+
+Antes da execução da poda, a rede registra um manifesto de poda contendo as informações necessárias para reproduzir e verificar o processo de fragmentação. Esse manifesto inclui, no mínimo, o intervalo de blocos selecionado, o identificador do conjunto de dados exportado, os parâmetros do esquema de \textit{erasure coding}, o algoritmo utilizado, o índice de cada fragmento, a organização responsável por sua custódia e os compromissos criptográficos associados ao conjunto original e aos fragmentos gerados. Dessa forma, \textit{peers} distintos podem gerar ou verificar fragmentos compatíveis sem depender de um coordenador central para produzir todo o conjunto de dados codificado.
+
+Essa escolha evita a concentração do processo de codificação em um único nó e reduz a necessidade de transferência adicional de grandes volumes de dados entre os participantes. Além disso, como os fragmentos são derivados localmente a partir de dados já validados pela própria rede, reduz-se o risco de que um participante isolado manipule o conteúdo antes da distribuição.
+
+Cada fragmento é então armazenado no provedor externo indicado pelo participante responsável, observadas as restrições de confiabilidade e diversidade definidas na etapa anterior. A proposta não exige que todos os fragmentos sejam mantidos em provedores distintos, mas busca minimizar a concentração excessiva em um único serviço, reduzindo a dependência de um ponto único de falha.
+
+Embora o \textit{erasure coding} ofereça economia de espaço e tolerância a falhas, ele também introduz custos computacionais e de comunicação. A codificação e a decodificação exigem operações matemáticas adicionais, enquanto a recuperação requer leitura coordenada de múltiplos fragmentos distribuídos. Desse modo, a proposta assume explicitamente o \textit{trade-off} entre redução de armazenamento local e aumento do custo de recuperação.
+
+
+Caso um participante gere ou disponibilize um fragmento incompatível com o manifesto registrado, a inconsistência pode ser detectada por meio da comparação entre o \textit{hash} do fragmento recebido e o compromisso criptográfico correspondente registrado na \textit{ledger}. Assim, a verificabilidade do processo não depende apenas da confiança no participante responsável, mas também dos metadados imutáveis associados à operação de poda.
+
+\subsection{Metadados e Verificabilidade}
+\label{subsec:metadados-verificabilidade}
+
+Para cada intervalo de blocos podado, são mantidos no \textit{ledger} os metadados necessários para identificar, verificar e reconstruir os dados removidos. Esses metadados compõem um manifesto de poda, que inclui pelo menos os seguintes elementos:
+
+% \begin{enumerate}
+%     \item Identificador da operação de poda;
+%     \item Intervalo de blocos podado, definido pelos números do bloco inicial e final;
+%     \item Comprometimento criptográfico do conjunto de dados original, denotado por $C(D)$;
+%     \item Tamanho do conjunto de dados original;
+%     \item Parâmetros do esquema de \textit{erasure coding} adotado, incluindo $k$, $m$ e $n = k + m$;
+%     \item Lista de fragmentos gerados, contendo, para cada fragmento, seu índice, tamanho, comprometimento criptográfico, organização responsável, provedor externo e referência de localização;
+%     \item Política de aprovação ou quórum utilizado para autorizar a poda;
+%     \item Assinaturas ou identificadores das organizações que aprovaram a operação.
+% \end{enumerate}
+\begin{table}[htbp]
+  \centering
+  \caption{Metadados registrados na blockchain para verificação e recuperação dos dados podados}
+  \label{tab:metadados-onchain}
+  \begin{tabular}{p{0.38\linewidth} p{0.52\linewidth}}
+  \toprule
+  \textbf{Metadado} & \textbf{Finalidade} \\
+  \midrule
+  Identificador do intervalo de blocos &
+  Define o conjunto de blocos históricos associado à operação de poda. \\
+
+  Compromisso criptográfico do dado original $C(D)$ &
+  Permite verificar a integridade do conjunto reconstruído após a recuperação. \\
+
+  Parâmetros de codificação $k$ e $m$ &
+  Indicam o número mínimo de fragmentos necessários para reconstrução e o nível de redundância adotado. \\
+
+  Identificadores dos fragmentos &
+  Permitem distinguir os fragmentos gerados durante a etapa de codificação. \\
+
+  Provedores responsáveis pelos fragmentos &
+  Indicam quais organizações ou locais externos custodiam cada fragmento. \\
+
+  Referências de localização off-chain &
+  Permitem localizar os fragmentos armazenados fora da blockchain. \\
+
+  Hashes dos fragmentos &
+  Permitem verificar a integridade individual dos fragmentos recuperados. \\
+  \bottomrule
+  \end{tabular}
+  \end{table}
+
+O comprometimento criptográfico do conjunto original permite verificar se o dado reconstruído corresponde ao intervalo de blocos preservado antes da poda. Já os compromissos individuais dos fragmentos permitem detectar fragmentos corrompidos, incompletos ou maliciosamente substituídos antes ou durante o processo de recuperação. As informações de localização e responsabilidade associam cada fragmento ao respectivo provedor externo e à organização encarregada de sua custódia, permitindo auditoria e responsabilização em caso de indisponibilidade.
+
+Dessa forma, a \textit{blockchain} continua exercendo o papel de âncora de integridade e auditabilidade mesmo após a remoção local dos dados históricos. A imutabilidade dos metadados registrados no \textit{ledger} permite que qualquer participante autorizado verifique a consistência dos fragmentos disponíveis e valide a reconstrução do conjunto de dados podado.
+
+% \subsection{Auditoria por Prova de Posse}
+% \label{subsec:prova-posse}
+
+% Para assegurar que os provedores externos mantêm sob sua custódia os fragmentos atribuídos, adota-se um mecanismo de \textit{proof of possession}. Cada fragmento é previamente particionado em blocos menores, a partir dos quais pode ser construída uma árvore de Merkle. A raiz correspondente é registrada de forma imutável no \textit{ledger}.
+
+% Periodicamente, um auditor é selecionado para conduzir o processo de verificação. Essa seleção pode ocorrer de modo determinístico ou pseudoaleatório a partir de informações públicas da própria rede. O auditor escolhe aleatoriamente subconjuntos dos blocos que compõem um fragmento e desafia o provedor responsável a apresentar o conteúdo correspondente, acompanhado das provas de Merkle necessárias.
+
+% A verificação bem-sucedida dessas respostas demonstra que o nó mantém o fragmento efetivamente armazenado. Caso ele falhe de forma reiterada nas auditorias, a confiança nesse participante pode ser reduzida e a rede pode restringir seu uso em futuras operações de poda.
+
+\subsection{Recuperação dos Dados Podados}
+\label{subsec:recuperacao-dados}
+
+Quando um nó deseja recuperar dados previamente podados, ele inicia o procedimento consultando o \textit{ledger} para localizar os metadados associados ao dado $D$. A partir dessas informações, o nó identifica os provedores responsáveis pelos fragmentos e requisita um subconjunto mínimo de pelo menos $k$ fragmentos válidos.
+
+Uma vez recebidos os fragmentos, o nó executa o processo de reconstrução de $D$ conforme os parâmetros do esquema de \textit{erasure coding}. Em seguida, a integridade do dado reconstruído é verificada por meio da comparação entre o comprometimento criptográfico calculado localmente e o valor $C(D)$ registrado no \textit{ledger}.
+
+Formalmente, a recuperação de $D$ é bem-sucedida se:
+
+\begin{equation}
+\text{Recover}(D)=1 \iff \bigl(|F'|\geq k\bigr) \land \bigl(C(D') = C(D)\bigr)
+\end{equation}
+
+, em que $D'$ representa o dado reconstruído a partir do subconjunto de fragmentos $F'$.
+
+Essa elaboração torna a etapa de recuperação consistente com o mecanismo de fragmentação adotado. Não se assume, portanto, a existência de um único local externo contendo o dado completo, mas sim a reconstrução a partir de múltiplos fragmentos distribuídos.
+
+\subsection{Protocolos Complementares}
+\label{subsec:protocolo-complementar}
+
+Além da proposta central, a arquitetura aceita protocolos complementares de governança para evolução dinâmica da rede. O primeiro diz respeito à adição de novos provedores externos. Sempre que um nó desejar utilizar um serviço de armazenamento ainda não registrado, deve submeter esse provedor à rede para avaliação. A aceitação depende da aprovação conforme a política de consenso definida e da atribuição inicial de uma nota de confiança.
+
+O segundo mecanismo refere-se à atualização da nota de confiança. Com o passar do tempo, incidentes como indisponibilidade recorrente, falhas de segurança ou perda de dados podem justificar a revisão da avaliação de um provedor. Dessa forma, a confiabilidade dos ambientes externos não é tratada como valor estático, mas como atributo passível de reavaliação contínua. Esses mecanismos não são estritamente necessários para o funcionamento da proposta central, mas reforçam sua adaptabilidade e permitem que a política de armazenamento evolua conforme o histórico de comportamento dos provedores utilizados pela rede.
+
+\section{Testes}\label{sec:testes}
+
+Esta seção apresenta a avaliação experimental da proposta, com o objetivo de analisar seu comportamento sob diferentes configurações e validar sua efetividade frente ao problema de escalabilidade em \textit{blockchains} permissionadas. Para isso, foram definidos cenários de teste que consideram variações no número de participantes da rede, no volume de dados processados e nos parâmetros utilizados nas etapas de fragmentação e recuperação das informações. Os experimentos realizados abrangem a geração de grupos de poda, a fragmentação dos dados, a restauração dos fragmentos e a poda local. Todos os experimentos foram conduzidos em um ambiente totalmente local, no qual os nós da rede foram executados na mesma infraestrutura. Dessa forma, os resultados não contemplam efeitos relacionados à latência de rede entre os participantes, como atrasos de comunicação, variações de banda ou instabilidades típicas de ambientes distribuídos reais.
+
+Os testes foram organizados em dois grupos: (i) experimentos isolados dos protocolos, com foco principal no \textit{erasure coding}, e (ii) experimentos que abrangem todo o fluxo da proposta. Nos testes isolados, foram variados os parâmetros $k$ e $m$, bem como o tamanho dos dados, a fim de avaliar o comportamento do protocolo de forma independente. Para esses experimentos, foram utilizados os conjuntos de parâmetros (8,2), (6,4) e (5,5) e 500 MB e 1 GB para tamanho dos dados. Já nos testes que consideram o processo completo, foram adotados valores intermediários, especificamente (6,4), por representarem um equilíbrio entre o número de fragmentos originais e a tolerância a falhas.
+
+O primeiro experimento realizado foi a geração dos grupos de poda, para avaliar como os diferentes cenários afetam a criação do grupo. Os experimentos demonstraram que o custo do protocolo cresce com o número de organizações participantes, mas permanece previsível e estável. Na configuração em que todas as organizações responderam positivamente e o limiar mínimo foi igual ao número total de membros, o tempo médio de formação on-chain do grupo foi de 12.6 s para 5 organizações, 23.6 s para 10 organizações e 37.7 s para 15 organizações. Esse comportamento indica crescimento aproximadamente linear do custo de coordenação, com a maior parcela do tempo concentrada na coleta das respostas das organizações. Esses dados correspondem ao pior caso, onde não há paralelismo entre as respostas das organizações.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+  \begin{axis}[
+      width=\columnwidth,
+      height=5.2cm,
+      xlabel={Número de organizações},
+      ylabel={Tempo médio (s)},
+      ymin=0,
+      symbolic x coords={5,10,15},
+      xtick=data,
+      ymajorgrids=true,
+      grid style={dashed, gray!30},
+      mark=*,
+      line width=1pt,
+  ]
+  \addplot coordinates {
+      (5,12.6)
+      (10,23.6)
+      (15,37.7)
+  };
+  \end{axis}
+  \end{tikzpicture}
+  \caption{Tempo médio de formação on-chain do grupo de poda em função do número de organizações participantes}
+  \label{fig:tempo-formacao-grupo}
+  \end{figure}
+
+Depois foram realizados testes específicos de fragmentação, os quais confirmaram que o tempo de codificação cresce com o tamanho do conjunto de dados, mas permanece relativamente baixo mesmo em cenários mais exigentes. Para arquivos sintéticos de 500 MB, o tempo de processamento variou entre 1,2s para a configuração (8,2), 1,4s para (6,4) e 1,7s para (5,5), considerando os parâmetros $k$ e $m$. Para um conjunto de dados de 1 GB, os tempos observados foram de 3,2s, 6,0s e 6,3s, respectivamente, para as mesmas configurações. De modo geral, observou-se que configurações com menor redundância, ou seja, com valores de $k$ maiores que $m$, tem melhor desempenho. Isso se dá por conta do tamanho dos fragmentos gerados, que é baseado no valor de $k$. Como esperado, o aumento no volume de dados também impacta diretamente o tempo necessário para a geração dos fragmentos.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+  \begin{axis}[
+      width=\columnwidth,
+      height=6.5cm,
+      ybar,
+      bar width=12pt,
+      ymin=0,
+      ylabel={Tempo de fragmentação (s)},
+      xlabel={Tamanho do conjunto de dados},
+      symbolic x coords={500 MB, 1 GB},
+      xtick=data,
+      enlarge x limits=0.25,
+      ymajorgrids=true,
+      grid style={dashed, gray!30},
+      tick label style={font=\small},
+      label style={font=\small},
+      legend style={
+          at={(0.5,-0.25)},
+          anchor=north,
+          legend columns=3,
+          font=\small
+      },
+  ]
+
+    \addplot[fill=blue!60, bar shift=-20pt] coordinates {(500 MB,1.2) (1 GB,3.2)};
+    \addplot[fill=red!60, bar shift=0pt]  coordinates {(500 MB,1.4) (1 GB,6.0)};
+    \addplot[fill=orange!70, bar shift=20pt] coordinates {(500 MB,1.7) (1 GB,6.3)};
+
+  \legend{{$k=8,m=2$}, {$k=6,m=4$}, {$k=5,m=5$}}
+
+  \end{axis}
+  \end{tikzpicture}
+  \caption{Tempo de fragmentação para diferentes tamanhos de dados e configurações de codificação}
+  \label{fig:tempo-fragmentacao}
+\end{figure}
+
+Os experimentos de reconstrução isolados mostraram que a recuperação dos dados é bem-sucedida com exatamente $k$ fragmentos e falha sistematicamente com $k−1$, conforme esperado. Para conjuntos de dados de 500 MB, os tempos de reconstrução foram de 0.44s para a configuração (8,2), 0.47s para (6,4) e 0.53s para (5,5), considerando os parâmetros $k$ e $m$. Para um conjunto de dados de 1 GB, os tempos observados foram de 0.994s, 0.997s e 1.11s, respectivamente, para as mesmas configurações.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+  \begin{axis}[
+      width=\columnwidth,
+      height=6.5cm,
+      ybar,
+      bar width=12pt,
+      ymin=0,
+      ymax=1.3,
+      ylabel={Tempo de reconstrução (s)},
+      xlabel={Tamanho do conjunto de dados},
+      symbolic x coords={500 MB, 1 GB},
+      xtick=data,
+      enlarge x limits=0.25,
+      ymajorgrids=true,
+      grid style={dashed, gray!30},
+      tick label style={font=\small},
+      label style={font=\small},
+      legend style={
+          at={(0.5,-0.25)},
+          anchor=north,
+          legend columns=3,
+          font=\small
+      },
+  ]
+
+    \addplot[fill=blue!60, bar shift=-20pt] coordinates {(500 MB,0.44) (1 GB,0.994)};
+    \addplot[fill=red!60, bar shift=0pt]  coordinates {(500 MB,0.47) (1 GB,0.997)};
+    \addplot[fill=orange!70, bar shift=20pt] coordinates {(500 MB,0.53) (1 GB,1.11)};
+
+  \legend{{$k=8,m=2$}, {$k=6,m=4$}, {$k=5,m=5$}}
+
+  \end{axis}
+  \end{tikzpicture}
+  \caption{Tempo de reconstrução isolada para diferentes tamanhos de dados e configurações de codificação}
+  \label{fig:tempo-reconstrucao-isolada}
+\end{figure}
+
+Para uma análise mais abrangente, foi avaliado o processo completo de reconstrução, que compreende as seguintes etapas: (i) consulta aos metadados armazenados na blockchain para identificação dos fragmentos; (ii) download dos dados armazenados off-chain; e (iii) reconstrução do dado original. Considerando a configuração (6,4) e um conjunto de dados de 1 GB, o tempo médio de consulta na blockchain foi de 8 ms, enquanto o download dos fragmentos apresentou tempo médio de 911 s. A etapa de reconstrução manteve desempenho consistente com os testes isolados, com média de aproximadamente 0.99 s. Esses resultados evidenciam que o custo total de recuperação está predominantemente concentrado na transferência dos dados externos, enquanto as etapas internas do sistema apresentam impacto pouco significativo no tempo total.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Composição do tempo de recuperação completa para um conjunto de dados de 1 GB com configuração $k=6$ e $m=4$}
+  \label{tab:composicao-recuperacao}
+  \begin{tabular}{p{0.38\linewidth} r r}
+  \toprule
+  \textbf{Etapa} & \textbf{Tempo médio} & \textbf{Participação} \\
+  \midrule
+  Consulta aos metadados na blockchain &
+  0,008 s &
+  0,001\% \\
+
+  Download dos fragmentos off-chain &
+  911 s &
+  99,89\% \\
+
+  Reconstrução local dos dados &
+  0,99 s &
+  0,109\% \\
+  \midrule
+  \textbf{Total} &
+  \textbf{911,998 s} &
+  \textbf{100\%} \\
+  \bottomrule
+  \end{tabular}
+\end{table}
+
+Como apresentado na Tabela~\ref{tab:composicao-recuperacao}, o tempo de recuperação é dominado pela etapa de download dos fragmentos armazenados off-chain, que representa aproximadamente 99,89\% do tempo total. Em contraste, a consulta aos metadados na blockchain e a reconstrução local dos dados apresentam impacto reduzido no custo total da recuperação. Esse resultado indica que, no cenário avaliado, o principal gargalo do processo está associado à transferência dos fragmentos externos, e não às operações internas de consulta ou decodificação.
+  
+Após realizar todas as etapas do protocolo, é possível avaliar o ganho de espaço obtido com a poda local dos dados em cada peer. No cenário em que a rede possuía aproximadamente 1 GB de dados, a poda física defensiva liberou cerca de 92,2\% do espaço ocupado no peer. Nesse processo, não são removidos dados necessários para a configuração e continuidade operacional da rede. São preservados os blocos iniciais, relacionados à criação e configuração do canal e ao deploy dos chaincodes, bem como os blocos finais, que mantêm o estado mais recente da rede após o intervalo podado. Além disso, os cabeçalhos dos blocos intermediários podados são preservados localmente. O restante dos dados pertencentes ao intervalo de poda é removido do peer, fragmentado por erasure coding e armazenado em servidores externos. 
+
+Outra métrica importante é o ganho real de espaço. O ganho apresentado anteriormente considera apenas a redução local no peer. No entanto, se o peer participar do grupo de poda, ele também deverá armazenar pelo menos um fragmento off-chain. Portanto, o ganho real corresponde ao espaço removido do peer menos o espaço ocupado pelo fragmento que esse peer passa a armazenar fora da blockchain. Nesse cenário, considerando erasure coding com k=6 e m=4, ou seja, 10 fragmentos no total, e assumindo que cada peer armazene apenas um fragmento, o ganho real estimado cai para aproximadamente 80,07\%. Esse valor pode variar de acordo com o número de organizações no grupo e com a distribuição dos fragmentos, pois esses fatores influenciam diretamente o tamanho e a quantidade de fragmentos armazenados por cada peer.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ganho de armazenamento obtido com a poda local}
+  \label{tab:ganho-armazenamento}
+  \begin{tabular}{p{0.34\linewidth} p{0.18\linewidth} p{0.38\linewidth}}
+  \toprule
+  \textbf{Métrica} & \textbf{Valor} & \textbf{Comentário} \\
+  \midrule
+  Redução local no peer &
+  92,2\% &
+  Representa o espaço liberado diretamente no armazenamento local do peer após a remoção dos \textit{blockfiles}. \\
+
+  Ganho real estimado &
+  80,07\% &
+  Considera que o peer também passa a armazenar um fragmento off-chain, reduzindo o ganho líquido obtido. \\
+
+  % Configuração de codificação &
+  % $k=6$, $m=4$ &
+  % O dado pode ser reconstruído com quaisquer 6 dos 10 fragmentos gerados. \\
+
+  % Total de fragmentos &
+  % 10 &
+  % Corresponde à soma dos fragmentos originais e redundantes, isto é, $n=k+m$. \\
+
+  % Tolerância a indisponibilidade &
+  % 4 fragmentos &
+  % A recuperação permanece possível mesmo com a perda ou indisponibilidade de até $m$ fragmentos. \\
+  \bottomrule
+  \end{tabular}
+  \end{table}
+
+Em conjunto, os resultados indicam que a solução proposta é viável sob três perspectivas. Primeiro, o protocolo de coordenação apresenta comportamento previsível à medida que o número de organizações aumenta. Segundo, a fragmentação, a consulta dos fragmentos na rede e a reconstrução têm custo relativamente baixo. Terceiro, o maior ganho de armazenamento local é obtido com a forte redução do espaço ocupado pelo peer.
+
+\section{Análise Crítica da Proposta}\label{subsec:analise-proposta}
+
+% Adicionar sobre o ganho de espaço se equiparar ao ganho do SASLedger que foi de 93%, muito proximo do nosso ganho
+
+A proposta apresentada neste trabalho oferece algumas vantagens no contexto de redes blockchain permissionadas. Primeiramente, destaca-se a redução do volume de dados armazenados por cada nó, viabilizando a participação de dispositivos com recursos limitados. Isso é possível graças à adoção de técnicas como \textit{erasure coding}, que fragmenta os dados e distribui as partes entre os participantes da rede, mantendo a redundância necessária para a recuperação segura das informações, e a poda de dados que permite enviar dados mantidos localmente para algum tipo de armazenamento externo liberando memória, isso tudo sendo aprovados por consensos para manter a confiabilidade e segurança da rede.
+
+Um aspecto relevante dos resultados obtidos é que o ganho de armazenamento local observado nesta proposta ficou muito próximo do reportado por trabalhos relacionados na literatura. Em particular, o SASLedger \cite{sun2021sasledger}, também voltado ao Hyperledger Fabric, reporta redução de 93,3\% no armazenamento de dados de blocos nos nós da rede em comparação ao Hyperledger Fabric original, enquanto a presente proposta atingiu redução local de aproximadamente 92,2\% no cenário avaliado. Essa proximidade sugere que, mesmo adotando uma arquitetura distinta, baseada em poda colaborativa, fragmentação por \textit{erasure coding} e armazenamento \textit{off-chain} distribuído, é possível alcançar eficiência de armazenamento comparável à de abordagens especializadas para o mesmo contexto.
+
+Outro ponto positivo é a flexibilidade na escolha e substituição dos armazenamentos, com base em um sistema de confiança que permite ajustar dinamicamente os responsáveis e os locais para guardar os dados, aumentando a resiliência da rede. Além disso, a descentralização parcial das decisões permite maior customização conforme o perfil da rede e das organizações.
+
+No entanto, a proposta também apresenta limitações. A principal delas decorre do aumento do custo de acesso aos dados históricos após a poda, uma vez que sua recuperação passa a depender da localização, transferência e reconstrução de fragmentos armazenados externamente. Esse aspecto pode ser inadequado para aplicações que exigem baixa latência no acesso a informações antigas. Além disso, o uso de mecanismos de coordenação e aprovação em diferentes etapas do processo, como na formação do grupo de poda e na validação dos locais de armazenamento, eleva a complexidade operacional da solução e pode ampliar a sobrecarga de comunicação à medida que cresce o número de organizações participantes.
+
+
+\section{Conclusão}\label{sec:conclusao}
+Este trabalho apresentou uma estratégia para aprimorar a escalabilidade de redes \textit{blockchain} permissionadas através de métodos de armazenamento \textit{off-chain} distribuído e administração dinâmica fundamentada na confiança. A solução busca balancear desempenho, segurança e descentralização, especialmente em cenários onde o volume de dados cresce continuamente e recursos computacionais são limitados.  
+
+Os experimentos realizados neste trabalho tiveram como objetivo avaliar a viabilidade técnica e o comportamento operacional da abordagem proposta em um ambiente controlado. Para isso, foi desenvolvido um protótipo funcional sobre Hyperledger Fabric, permitindo investigar não apenas a corretude do fluxo de poda colaborativa, mas também o custo das etapas de formação dos grupos de poda, exportação dos blocos, fragmentação com códigos Reed-Solomon, armazenamento off-chain, reconstrução dos dados e redução do armazenamento local dos peers. Embora os experimentos tenham sido conduzidos em escala limitada e não representem um ambiente de produção, eles vão além de uma validação puramente conceitual, pois fornecem evidências experimentais sobre a viabilidade do mecanismo e sobre seus principais custos operacionais. Ainda assim, a análise em cenários de larga escala, com maior número de organizações, volumes mais elevados de dados e cargas intensivas, permanece como uma oportunidade de investigação futura.
+
+% Ainda como trabalho futuro, considera-se a implementação de um protocolo de \textit{storage sharing}, conforme apresentado seção de revisão da literatura com o artigo \textit{CUB, a Consensus Unit-Based Storage Scheme for Blockchain System}. Este esquema separa os nós em grupos e divide as informações da \textit{ledger} entre os nós do mesmo grupo, diminuindo consideravelmente as quantidades de armazenamento por participante, ao mesmo tempo que assegura a integridade e a disponibilidade das informações. A integração deste esquema à proposta apresentada pode resultar em melhorias significativas na escalabilidade e sustentabilidade da rede, particularmente em cenários com grandes quantidades de dados ou limitações de infraestrutura.
+
+Por fim, uma outra proposta futura para pesquisa envolve a busca de métodos que diminuam a sobrecarga de comunicação imposta pelos protocolos de armazenamento distribuído e pelos consensos, sem prejudicar a flexibilidade da rede. A busca por soluções mais eficazes neste ponto pode envolver melhorias nos protocolos de armazenamento \textit{off-chain}. A meta é preservar a possibilidade de coordenação do sistema e sua habilidade de se ajustar a variados cenários, enquanto se aprimora o desempenho e a escalabilidade da rede.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+
+\end{document}
+

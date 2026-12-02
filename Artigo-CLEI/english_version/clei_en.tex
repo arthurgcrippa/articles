@@ -1,0 +1,548 @@
+\documentclass[conference]{IEEEtran}
+
+\IEEEoverridecommandlockouts
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{cite}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\DeclareUnicodeCharacter{2212}{-}
+\graphicspath{{./}}
+
+\sloppy
+
+\title{A Generic Approach to Data Scalability in Permissioned Blockchain Networks Through Pruning}
+
+\author{
+\IEEEauthorblockN{Arthur Crippa Milanez}
+\IEEEauthorblockA{Federal University of\\
+Santa Catarina (UFSC)\\
+Florianópolis/Brazil\\
+arthur.crippa@posgrad.ufsc.br}
+\and
+\IEEEauthorblockN{Lucas Palma}
+\IEEEauthorblockA{Federal University of\\
+Santa Catarina (UFSC)\\
+Florianópolis/Brazil\\
+lucas.palma@ufsc.br}
+\and
+\IEEEauthorblockN{Jean Everson Martina}
+\IEEEauthorblockA{Federal University of\\
+Santa Catarina (UFSC)\\
+Florianópolis/Brazil\\
+jean.martina@ufsc.br}
+}
+
+\begin{document}
+
+\IEEEpubid{\makebox[\columnwidth]{979-8-3195-1348-9/26/\$31.00~\copyright2026 IEEE\hfill}%
+\hspace{\columnsep}\makebox[\columnwidth]{}}
+
+\maketitle
+
+\begin{abstract}\label{abstract}
+
+The continuous growth of the ledger in permissioned blockchain networks creates storage-scalability challenges, especially with respect to the local storage maintained by peers. In platforms such as Hyperledger Fabric, full block replication across participating organizations increases disk consumption and may raise the operational cost of maintaining peers with limited storage capacity. This paper proposes and evaluates a collaborative pruning architecture for Hyperledger Fabric that combines on-chain coordination among organizations, export of historical block ranges, Reed-Solomon-based erasure coding, off-chain fragment storage, and the registration of verifiable metadata in the ledger. The proposed approach allows historical blocks to be removed locally in a controlled manner while preserving cryptographic evidence and enough information for later reconstruction. To validate the approach, we implemented a functional prototype with chaincodes, external agents, and experimental scripts. The results indicate a storage reduction above 90\% in the peer's local storage in one of the evaluated scenarios while preserving the recoverability of pruned data from externally stored fragments. These results demonstrate the viability of an integrated strategy for reducing local storage costs in Hyperledger Fabric networks while retaining the metadata and fragment redundancy needed for verification and recovery of historical data.
+
+\end{abstract}
+
+\begin{IEEEkeywords}
+permissioned blockchain, Hyperledger Fabric, data pruning, erasure coding, off-chain storage
+\end{IEEEkeywords}
+
+\section{Introduction}\label{sec:introducao}
+
+Since the publication of Satoshi Nakamoto's work in 2008, \textit{blockchain} technology has become a foundation for decentralized distributed systems and has been applied beyond the financial domain, including healthcare, supply chains, and education~\cite{nakamoto2008bitcoin, blockchain-industries}. Since then, studies have continued to expand across these and other domains, leading to the constant emergence of new blockchain-based networks and applications. Despite this expansion, the progress of the technology remains constrained by technical challenges and practical limitations. In this context, one of the most recurrent debates in the literature concerns the so-called blockchain trilemma, according to which it is difficult to optimize security, decentralization, and scalability simultaneously~\cite{werth2023review}.
+
+Network security is defined by resistance to attacks and malicious behavior and is supported by data immutability and cryptographic protection mechanisms. Decentralization, in turn, refers to equal participation by network members without reliance on a central authority. Scalability concerns the network's ability to handle a high transaction volume in terms of processing throughput, latency, and data storage. This paper focuses specifically on the storage dimension, since the continuous growth of the blockchain imposes progressively higher costs on participants and may increase the operational burden for peers with constrained local capacity.
+
+Because each new block is permanently incorporated into the chain, \textit{blockchain} networks tend to exhibit unbounded data growth over time. As a result, some networks can reach extremely large sizes. The Bitcoin blockchain, for example, has already surpassed 650 GB~\cite{statistaBitcoinBlockchain}, while Ethereum reaches approximately 1.27 TB~\cite{etherium-data}. This data growth can create storage pressure for nodes with limited resources, such as embedded systems and IoT applications. As the number of nodes that depend on communication with \textit{full nodes} to access historical data increases, the underlying infrastructure may become more loaded, potentially affecting operational performance.
+
+In parallel, if historical data are moved outside the blockchain, depending on a single external repository would merely shift the availability risk from local peers to another storage point. For this reason, the proposed approach considers distribution across multiple storage locations as a way to reduce concentration of custody, while acknowledging that the availability of pruned data still depends on the behavior and reliability of external providers.
+
+\IEEEpubidadjcol
+Several approaches have been proposed to mitigate this problem, including partitioning strategies, \textit{erasure coding}, \textit{pruning}, \textit{off-chain} storage, and cryptographic commitments. However, such solutions usually treat these elements in isolation or prioritize only one dimension of the problem, such as local space savings, fault tolerance, or verifiability. There is still a gap in integrating these mechanisms into a single architecture capable of reducing per-node storage requirements while retaining integrity checks, recoverability, and coordinated governance over pruning decisions.
+
+Given this scenario, this paper proposes an architecture for historical data management in permissioned \textit{blockchain} networks by combining consensus-based pruning, \textit{off-chain} storage, \textit{erasure coding}, and cryptographic verification mechanisms. The architecture is described in generic terms, but its instantiation and experimental evaluation are performed in the context of Hyperledger Fabric. The proposal aims to reduce local storage requirements at the nodes while preserving data recovery capabilities and reducing concentration in a single external storage environment. To this end, prunable data are fragmented, distributed across external providers, and represented locally by cryptographic commitments so as to preserve integrity and auditability.
+
+The main contributions of this paper are as follows: (i) the proposal of an integrated architecture for reducing local storage in \textit{blockchain} networks; (ii) the structured combination of consensus-based pruning, \textit{off-chain} storage, \textit{erasure coding}, and verifiability mechanisms; and (iii) the implementation of a proof of concept to evaluate the feasibility of the approach in a permissioned environment.
+
+\subsection{Organization}\label{subsec:organizacao}
+
+This paper is organized as follows. Section~\ref{sec:rsl} reviews the literature, and Section~\ref{sec:fundamentacao-teorica} presents the concepts required to understand the proposal. Section~\ref{sec:proposta} describes the proposed architecture, while Section~\ref{sec:testes} reports the experimental evaluation. Section~\ref{subsec:analise-proposta} discusses the main strengths and limitations of the approach. Finally, Section~\ref{sec:conclusao} presents the conclusions and directions for future work.
+
+\section{Literature Review}\label{sec:rsl}
+
+To understand the challenges and solutions related to scalability and storage in \textit{blockchain} networks, it is necessary to consider previous studies that propose strategies for this scenario. Accordingly, this section provides an overview of the most common techniques used to optimize storage usage, improve network performance, and address the presence of malicious nodes, with particular emphasis on coding schemes and \textit{off-chain} storage strategies.
+
+\subsection{Related Work}\label{subsec:trabalhos-selecionados}
+
+Full replication of blocks across all nodes is one of the main causes of storage cost growth in \textit{blockchain} networks. For this reason, several works propose mechanisms to reduce the amount of data kept locally by each node, whether through partitioning, erasure coding, consensus units, or \textit{off-chain} storage. This section discusses the works most closely related to the present proposal and highlights the gaps that remain with respect to collaborative pruning in Hyperledger Fabric networks.
+
+Qi et al.~\cite{qi2020reliable} propose BFT-Store, a storage partitioning mechanism for permissioned blockchains based on \textit{erasure coding}. The proposal combines Reed-Solomon coding with Byzantine fault tolerance, reducing block storage complexity from $O(n)$ under full replication to $O(1)$. Instead of each node storing a full copy of every block, the data are encoded into fragments distributed across the nodes, while maintaining enough redundancy for later reconstruction.
+
+Despite its relevance, BFT-Store operates as a structural modification to the blockchain storage mechanism and was implemented on top of Tendermint, with strong coupling to the platform's BFT model. As a result, it does not directly address the operational reality of Hyperledger Fabric, where blocks are already persisted in \textit{blockfiles}, peers maintain auxiliary databases such as the \textit{state database}, \textit{history database}, and indexes, and physical deletion must respect the internal structure of the ledger. Unlike BFT-Store, this work does not replace the blockchain storage mechanism from the outset. Instead, it proposes a later, controlled pruning flow in which an existing block interval is approved by a group of organizations, exported, fragmented, registered, and only then conservatively removed locally.
+
+Du et al.~\cite{du2021partitionchain} propose PartitionChain, also targeted at permissioned blockchains, as an evolution of Reed-Solomon- and BFT-based approaches. The work identifies limitations of BFT-Store, including the complexity of reinitialization when the number of nodes changes, computational overhead during data recovery, and high communication costs among participants. To mitigate these issues, PartitionChain partitions blocks into smaller units, applies Reed-Solomon coding over these fragments, and uses aggregate signatures to reduce verification costs and eliminate dependence on trusted third parties. The work also introduces reputation mechanisms to identify and penalize malicious nodes.
+
+Although PartitionChain advances beyond BFT-Store, its contribution remains centered on a new distributed storage scheme for permissioned blockchains, assuming that block storage is managed according to this strategy. It does not address the physical pruning of existing Hyperledger Fabric ledgers, nor does it discuss how pruning decisions can be coordinated among organizations using smart contracts in the network itself. This work addresses that gap by implementing on-chain coordination through chaincode, in which organizations propose, respond to, and finalize pruning groups before fragmentation and local removal. In addition, the experimental evaluation considers not only Reed-Solomon coding costs, but also the cost of block export, the impact on peer storage, and the possibility of reconstructing the dataset from externally stored fragments.
+
+Xu et al.~\cite{xu2018cub} present CUB, a scheme based on Consensus Units (\textit{Consensus Units} -- CUs). In this model, nodes are organized into groups, and each consensus unit collectively maintains at least one complete copy of the blockchain. Unlike Reed-Solomon-based approaches, CUB does not fragment blocks into coded parts; instead, it distributes whole blocks among participants in the unit. The proposal also defines the block allocation optimization problem, aiming to use available space more efficiently and reduce query cost.
+
+The main difference with respect to this work lies in the level at which the proposal operates. CUB reorganizes storage into units that share whole blocks, whereas this paper proposes a mechanism for pruning historical block intervals, in which removed blocks are preserved as a verifiable dataset fragmented through erasure coding. Moreover, in CUB the consensus unit must collectively guarantee block availability, but there is no explicit flow for pruning approval, on-chain fragment registration, \textit{off-chain} storage, and later reconstruction. The present proposal is similar to CUB in that it explores cooperation among participants, but it differs by applying that cooperation specifically to the pruning and recovery of historical data in Hyperledger Fabric.
+
+Sun et al.~\cite{sun2021sasledger} propose SASLedger, a scalable storage solution based on Hyperledger Fabric. In that work, data are initially written to the blockchain and later transferred to a remote server. Peers retain only cryptographic commitments, based on \textit{Vector Commitments}, to verify the integrity of externally stored data. The proposal also adopts the concept of a consensus unit, so that a remote server associated with each unit stores the blocks removed from the peers. The authors report significant reductions in block storage compared with the original Hyperledger Fabric.
+
+SASLedger is the closest work to the present proposal because it also operates on Hyperledger Fabric and considers the later transfer of blocks to external storage. However, there are relevant differences. First, SASLedger depends on remote servers associated with consensus units, whereas this work distributes fragments among participating organizations using Reed-Solomon coding, thus reducing reliance on a single external copy. Second, SASLedger focuses on replacing local storage with cryptographic commitments and adapting queries to remote blocks, whereas this work emphasizes the full pruning cycle: group formation, fragmentation plan definition, block export, manifest generation, distributed \textit{off-chain} fragment storage, metadata registration in the ledger, and later reconstruction. Third, this work explicitly evaluates conservative physical pruning of Fabric files, removing only files fully contained in the pruned interval and preserving information needed for auditing, such as block headers.
+
+Liu et al.~\cite{liu2022ringoverlap} propose Ring-Overlap, a storage scalability mechanism specifically designed for Hyperledger Fabric. The proposal starts from the observation that, in traditional Fabric networks, all peers in the same channel store a complete copy of the blocks, leading to continuous growth in local storage. To reduce that cost, the authors organize peers into clusters and make each cluster store only a fraction of the network's blocks. Within each cluster, blocks are distributed across nodes in an overlapping ring structure, so that each block has multiple copies and the network can tolerate the failure of some nodes without losing data integrity.
+
+Unlike erasure-coding-based approaches, Ring-Overlap does not fragment blocks with Reed-Solomon coding, but distributes whole blocks or historical portions among peers according to allocation rules. The work also preserves the full \textit{world state} at the peers, concentrating storage reduction on block data, which is relevant in Hyperledger Fabric networks, where the ledger consists of both the immutable history and the current state database.
+
+Although Ring-Overlap is closer to the context of this work because it operates on Hyperledger Fabric, its approach differs from the one presented here. Ring-Overlap changes the network storage model so that blocks are partially distributed among peers during normal system operation. In contrast, this work treats pruning as a later, collaborative process applied to historical intervals that have already been persisted. In addition, the proposed architecture combines on-chain approval among organizations, block export, generation of a verifiable dataset, Reed-Solomon fragmentation, distributed \textit{off-chain} storage, registration of fragment metadata in the ledger, and conservative physical removal of local \textit{blockfiles}. Thus, while Ring-Overlap seeks to reduce the native storage redundancy of Fabric, this work investigates a full cycle of pruning, preservation, and reconstruction of historical data.
+
+%review
+\begin{table*}[t]
+  \centering
+  \caption{Structured comparison with related storage-reduction approaches}
+  \label{tab:related-work-comparison}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabular}{p{0.16\textwidth} p{0.24\textwidth} p{0.52\textwidth}}
+  \toprule
+  \textbf{Work} & \textbf{Context} & \textbf{Storage strategy} \\
+  \midrule
+  BFT-Store~\cite{qi2020reliable} &
+  Permissioned blockchain based on Tendermint &
+  Reed-Solomon storage partitioning with Byzantine fault tolerance \\
+
+  PartitionChain~\cite{du2021partitionchain} &
+  Permissioned blockchain &
+  Block partitioning, Reed-Solomon coding, aggregate signatures, and reputation mechanisms \\
+
+  CUB~\cite{xu2018cub} &
+  General blockchain storage &
+  Consensus units collectively store whole blocks rather than coded fragments \\
+
+  SASLedger~\cite{sun2021sasledger} &
+  Hyperledger Fabric &
+  Transfer of blocks to remote servers with on-chain vector commitments \\
+
+  Ring-Overlap~\cite{liu2022ringoverlap} &
+  Hyperledger Fabric &
+  Overlapping distribution of whole blocks among peer clusters \\
+
+  This work &
+  Generic permissioned workflow evaluated on Hyperledger Fabric &
+  Collaborative pruning, Reed-Solomon fragmentation, distributed \textit{off-chain} storage, and on-chain manifest metadata \\
+  \bottomrule
+  \end{tabular}
+\end{table*}
+
+In summary, the related work shows that storage reduction in blockchains can be achieved through different strategies, such as partitioning, consensus units, coding, and \textit{off-chain} storage. As summarized in Table~\ref{tab:related-work-comparison}, however, there remains a gap with respect to practical collaborative pruning mechanisms for Hyperledger Fabric networks that are already in operation. In particular, the analyzed works do not integrate, within a single experimental flow, on-chain coordination among organizations, Reed-Solomon fragmentation of historical intervals, verifiable registration of fragments in the ledger, local physical pruning of \textit{blockfiles}, and subsequent reconstruction of the pruned data. This paper seeks to address that gap by proposing and evaluating a collaborative pruning prototype that preserves the basic architecture of Hyperledger Fabric and operates over its actual storage artifacts.
+
+\section{Theoretical Background}\label{sec:fundamentacao-teorica}
+
+This section presents the fundamental concepts required to understand the proposed architecture, with emphasis on data storage in \textit{blockchain} networks, verifiability mechanisms, and techniques for data fragmentation and distribution.
+
+\subsection{Cryptographic Primitives}\label{subsec:primitivas-criptograficas}
+
+Cryptographic primitives are mechanisms used to guarantee essential security properties in computer systems, such as confidentiality, integrity, authenticity, and non-repudiation. Among the main primitives employed in distributed systems and \textit{blockchain} networks are cryptographic hash functions, public-key cryptography, and digital signatures.
+
+Cryptographic hash functions receive as input data of arbitrary size and produce a fixed-size output, called the \textit{hash} value. For cryptographic use, it must be computationally infeasible to reconstruct the original data from the \textit{hash}, find another input that yields the same digest as a given input, or find two distinct inputs that produce the same output value. These properties make \textit{hash} functions suitable for computational security mechanisms~\cite{stallings1995network}.
+
+Public-key cryptography, in turn, relies on a pair of keys: a public key, which may be disclosed, and a private key, which must be kept secret by its holder. Among other applications, this model enables digital signatures. A digital signature is generated using the sender's private key and can be verified by any participant holding the corresponding public key. This mechanism therefore makes it possible to authenticate the origin of a message and verify whether its content was modified after signing~\cite{stinson2005cryptography}.
+
+In this work, these primitives are used mainly to guarantee data integrity, authenticity, and verifiability. Cryptographic hash functions are employed as commitments, allowing the integrity of data to be checked even when stored off-chain. Digital signatures are used for participant authentication and operation validation, ensuring that only authorized entities can propose and validate changes in the system.
+
+\subsection{Erasure Coding}\label{subsec:erasure-coding}
+
+\textit{Erasure coding} is a technique used for data fragmentation and redundancy in distributed systems. In this model, a data object $D$ is divided into $k$ original fragments, from which $m$ redundant fragments are generated, totaling $n = k + m$ fragments.
+
+The main property of this technique is that the original data can be reconstructed from any subset containing at least $k$ fragments. Formally, let $F = \{f_1, f_2, \ldots, f_n\}$ be the set of generated fragments. Then $D$ can be recovered if there exists a subset $F' \subseteq F$ such that $|F'| \geq k$. This approach tolerates the failure or unavailability of up to $m$ fragments, reducing dependence on a single storage point and increasing system robustness~\cite{li2013erasure}.
+
+\subsection{\textit{Blockchain}}\label{subsec:blockchain}
+
+The term \textit{blockchain} refers to a data structure organized as a chain of blocks linked through \textit{hash} functions. Each block stores a set of data, including the \textit{hash} of the previous block, thereby forming a continuous chain that ensures data integrity and authenticity. Altering any information in one block changes its own \textit{hash} and, consequently, the contents of the following block~\cite{nakamoto2008bitcoin, zheng2018blockchain}.
+
+\subsection{Blockchain Network Categories}\label{subsec:categorias-blockchain}
+
+\textit{Public blockchains}: These are generally characterized as permissionless systems, meaning that any individual can join the network freely without prior authorization. In such systems, participants are typically allowed to read the network state and propose updates to it, including validating and appending new blocks.
+
+\textit{Private blockchains}: Participation in a private \textit{blockchain} network requires approval from an entity or group responsible for the network. Participants generally know the identities of the other members, and data access is restricted, which is useful for applications involving sensitive information. Because the environment is controlled, it is also possible to establish customized rules that meet the specific needs of a given group~\cite{zheng2017overview}.
+
+\subsection{\textit{Off-chain} Storage}\label{subsec:offchain}
+
+\textit{Off-chain} storage consists of maintaining data outside the \textit{blockchain} while preserving on-chain only the minimum reference, authentication, or verification information. Instead of registering a given content item in full in the \textit{ledger}, the system stores that content in an external infrastructure, while the \textit{blockchain} keeps only elements capable of representing or linking to the data, such as identifiers, location references, or cryptographic commitments. This approach can significantly reduce the volume of data stored locally by nodes.
+
+This technique is especially useful in scenarios where data have large volume or continuous growth, such as files, documents, images, extensive historical records, or already consolidated block sets. In such cases, maintaining only a compact representation of the data on the \textit{blockchain} preserves traceability and the logical link between the external content and the network state without requiring every participant to store the full object locally~\cite{wang2025surveyoffchain}.
+
+\subsection{\textit{Hyperledger Fabric}}\label{subsec:hlf}
+
+\textit{Hyperledger Fabric} is a private, permissioned blockchain platform developed within the \textit{Hyperledger} project. Unlike public blockchains, Fabric was designed for enterprise environments in which participants are identifiable, enabling access control and transaction confidentiality. The architecture of \textit{Hyperledger Fabric} allows different system components to be configured and adapted according to application requirements. This platform was used to conduct the experiments presented in Section~\ref{sec:testes}~\cite{hlf-introduction}.
+
+\section{Proposal}\label{sec:proposta}
+
+This section presents the proposed architecture for reducing local storage pressure in \textit{blockchain} networks. The proposal starts from the premise that keeping the entire \textit{ledger} at every node, although beneficial for redundancy and verifiability, becomes progressively more expensive as the network grows. As a consequence, continuous data growth may make peer operation more costly for participants with limited storage resources.
+
+To address this problem, we propose a historical data management framework that combines a consensus-based pruning protocol, erasure coding, and \textit{off-chain} storage. The approach seeks to reduce the volume of data stored locally by nodes while retaining the possibility of verifying and reconstructing the removed data later. The network is expected to coordinate pruning decisions collaboratively, so that operations such as selecting the pruning interval and approving participating organizations follow application-defined governance rules. In addition, the proposal aims to remain generic with respect to the storage of pruned data, allowing each node to decide where its data will be stored as long as the network rules are respected. Figure~\ref{fig:fluxograma} summarizes the overall flow of the proposal.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+      font=\footnotesize,
+      node distance=0.5cm,
+      block/.style={
+          draw,
+          rounded corners=4pt,
+          align=left,
+          text width=0.75\columnwidth,
+          minimum height=1cm,
+          inner sep=4pt
+      },
+      line/.style={-{Latex[length=2mm]}, thick}
+  ]
+
+  \node[block] (s1) {1. Proposal of a pruning operation for a block interval};
+  \node[block, below=of s1] (s2) {2. Approval by the organizations and formation of the pruning group};
+  \node[block, below=of s2] (s3) {3. Export of the eligible block set};
+  \node[block, below=of s3] (s4) {4. Fragmentation through \textit{erasure coding} and manifest generation};
+  \node[block, below=of s4] (s5) {5. Distributed \textit{off-chain} storage of the fragments};
+  \node[block, below=of s5] (s6) {6. On-chain registration of metadata and cryptographic commitments};
+  \node[block, below=of s6] (s7) {7. Local removal of eligible \textit{blockfiles}};
+  \node[block, below=of s7] (s8) {8. Future auditing and recovery from at least $k$ fragments};
+
+  \draw[line] (s1) -- (s2);
+  \draw[line] (s2) -- (s3);
+  \draw[line] (s3) -- (s4);
+  \draw[line] (s4) -- (s5);
+  \draw[line] (s5) -- (s6);
+  \draw[line] (s6) -- (s7);
+  \draw[line] (s7) -- (s8);
+
+  \end{tikzpicture}
+  \caption{Collaborative pruning process flow}
+  \label{fig:fluxograma}
+\end{figure}
+
+The proposal is designed for permissioned environments in which network participants are identifiable and initially maintain a complete copy of the data recorded in the \textit{ledger}. In the context of this work, that premise is instantiated in Hyperledger Fabric, where peers store the channel block history locally. This characteristic makes it possible, once pruning has been approved, for nodes to generate fragments from the same original dataset without requiring complete redistribution of the content among participants.
+
+Although the proposal is described as a generic architecture, its generic and platform-specific elements must be distinguished. The generic part of the approach is the pruning workflow itself: participants coordinate the removal of historical data, encode the selected dataset into redundant fragments, store those fragments outside the blockchain, register cryptographic commitments and recovery metadata on-chain, and later reconstruct the data from at least $k$ valid fragments. These principles can be applied to other permissioned blockchain platforms that support identifiable participants, programmable governance, and persistent metadata. In contrast, the prototype and experimental evaluation are specific to Hyperledger Fabric: pruning is expressed over channel block intervals, coordination is implemented through chaincode and applications, the physical removal step considers Fabric files, and the conservative pruning policy preserves files and blocks required for channel configuration and operational continuity.
+
+\subsection{Architecture Overview}\label{subsec:visao-geral-proposta}
+
+The proposed architecture organizes data management into five main stages. First, data are recorded and kept in full on the \textit{blockchain} under normal network operation. When a node reaches a network-defined threshold of $X\%$ of its local storage occupied by \textit{ledger} data, it may propose the pruning of a previously defined data set. Once approved, pruning triggers the coding and distribution phase, in which the data are fragmented through \textit{erasure coding} and distributed across external providers validated by the network. After this stage, the full data copy may be removed locally by nodes that adhere to the protocol, leaving in the \textit{ledger} only the metadata required for verifiability, auditing, and reconstruction. Finally, pruned data may be periodically audited and recovered on demand from a minimum subset of valid fragments.
+
+This architecture seeks to separate two functions traditionally concentrated in the \textit{blockchain}: immutable record-keeping and full data custody. Under the proposed model, the chain remains responsible for immutability, traceability, and cryptographic verifiability, while custody of pruned data is shifted to distributed external storage.
+
+\subsection{Data Pruning and Trust Score}
+
+Pruning is not treated as a purely local and unilateral decision. Any participating \textit{peer} may propose the pruning of historical data as long as those data satisfy the eligibility policies defined by the application, such as minimum age, block consolidation, or exceeding a local storage threshold. In this work, pruning is defined logically over historical block intervals in the \textit{ledger}, rather than over individual transactions.
+
+This distinction is important in Hyperledger Fabric because blocks are stored locally in files called \textit{blockfiles}. Thus, although the pruning proposal is expressed as a block interval, its physical effect is applied only to \textit{blockfiles} entirely contained within that interval. In this way, the protocol preserves the selected interval as a recoverable dataset and removes only eligible files locally, avoiding partial modifications to files containing blocks outside the authorized interval.
+
+Pruning authorization depends on a network-configurable approval policy. This policy defines the minimum quorum required for a proposal to be accepted and may require, for example, approval by a fraction of participants, by a majority of organizations, or by a specific set of authorized entities. Once the configured quorum is reached, the proposal is considered approved and protocol-adhering \textit{peers} may execute the preservation, fragmentation, metadata registration, and local removal of eligible data.
+
+During the proposal phase, the proposing \textit{peer} submits a pruning request to the network containing the candidate block interval, the intended data preservation parameters, and the information required to define the group of \textit{peers} favorable to the proposal, hereafter referred to as the pruning group. During the approval phase, the remaining participants evaluate the proposal. Once approved, a pruning group is formed and becomes responsible for data preservation, fragment generation or custody, and the indication of \textit{off-chain} storage locations. Each member of the group declares the location where it will store the fragment under its responsibility, thereby creating a list of storage destinations. The composition of these destinations contributes to storage diversity and reduces dependence on a single provider or external environment. Before the pruning operation is definitively executed, the reported locations are evaluated according to trust criteria defined by the network.
+
+The locations in this list must be previously registered in the network and evaluated by blockchain participants. Accordingly, the proposal includes an evaluation mechanism for the external storage locations used to hold fragments. This mechanism is represented by a trust score associated with each provider or storage environment registered in the network. The trust score is not treated as an absolute security guarantee, but as a governance criterion intended to reduce the probability that fragments become concentrated in low-trust or historically unstable providers.
+
+The trust score is defined by a configurable network policy and may consider criteria such as declared availability, expected data durability, incident history, offered security mechanisms, cryptographic support, access control, geographic location, administrative diversity, and previous audit results. Each criterion may receive a weight according to application requirements, allowing different networks to tune provider evaluation according to their own risk model.
+
+Formally, let $P_i$ be an external storage provider and let $S_i$ be its trust score. That score may be computed as a weighted average of the evaluated criteria:
+
+\begin{equation}
+S_i = \sum_{j=1}^{r} w_j \cdot c_{ij}
+\end{equation}
+
+where $c_{ij}$ denotes the score assigned to provider $P_i$ under criterion $j$, $w_j$ denotes the weight of that criterion, and $\sum_{j=1}^{r} w_j = 1$. The network may define a minimum threshold $S_{\min}$ for a provider to be considered eligible to participate in a pruning operation.
+
+During proposal evaluation, the providers indicated by pruning-group participants are checked against that minimum threshold. A proposal may be rejected if fragments are assigned to providers whose score is below the value required by the network policy or if there is excessive concentration of fragments in the same provider, organization, or administrative domain. In this way, the trust score operates together with diversity rules to reduce dependence on a single point of failure.
+
+The trust score may also be updated over time. Outages, recovery failures, security violations, or failed audits may decrease a provider's score. Conversely, sustained availability and successful responses to periodic checks may preserve or increase it. Thus, trust in external environments is not static, but evolves according to observed behavior during network operation.
+
+\subsection{Data Coding and Distribution}\label{subsec:codificacao-distribuicao-proposta}
+
+During execution, the dataset $D$ is submitted to an \textit{erasure coding} scheme. First, $D$ is divided into $k$ original fragments and, next, $m$ redundant fragments are generated, for a total of $n = k + m$ fragments. Let $F=\{f_1, f_2, \dots, f_n\}$ be the set of generated fragments. The original dataset can be reconstructed from any subset $F' \subseteq F$ containing at least $k$ fragments, that is, when $|F'| \geq k$.
+
+This property makes it possible to tolerate the simultaneous unavailability of up to $m$ fragments without losing recoverability.
+
+In the proposed architecture, fragment generation is distributed among the participants in the pruning group. Since nodes initially maintain the full contents of the \textit{ledger}, each authorized participant can derive locally the fragment for which it is responsible from the same original dataset. To keep this process consistent, fragmentation must be deterministic: all participants must use the same block interval, the same ordering of exported data, the same parameters $k$ and $m$, the same coding algorithm, and the same mapping between fragment indices and responsible participants.
+
+Before pruning is executed, the network records a pruning manifest containing the information required to reproduce and verify the fragmentation process. At minimum, this manifest includes the selected block interval, the identifier of the exported dataset, the parameters of the \textit{erasure coding} scheme, the algorithm in use, the index of each fragment, the organization responsible for its custody, and the cryptographic commitments associated with both the original dataset and the generated fragments. In this way, distinct \textit{peers} can generate or verify compatible fragments without depending on a central coordinator to produce the entire coded dataset.
+
+This design avoids concentrating the coding process at a single node and reduces the need to transfer large additional data volumes among participants. Moreover, because fragments are derived locally from data already validated by the network itself, the risk that an isolated participant manipulates the content before distribution is reduced.
+
+Each fragment is then stored at the external provider indicated by the responsible participant, subject to the reliability and diversity constraints defined in the previous stage. The proposal does not require all fragments to be kept at distinct providers, but it seeks to minimize excessive concentration in a single service, thereby reducing reliance on a single point of failure.
+
+The proposed approach therefore exchanges always-on local availability of complete historical blocks for lower peer storage usage. After pruning, historical data are no longer read directly from the local ledger; recovery requires locating the metadata, retrieving at least $k$ externally stored fragments, verifying their hashes, and reconstructing the original dataset. Consequently, the approach is better suited to historical data that are rarely accessed, archived, or recovered for audit purposes than to workloads that require low-latency access to old blocks.
+
+If a participant generates or provides a fragment that is incompatible with the registered manifest, the inconsistency can be detected by comparing the \textit{hash} of the received fragment with the corresponding cryptographic commitment recorded in the \textit{ledger}. Thus, process verifiability does not depend only on trust in the responsible participant, but also on the immutable metadata associated with the pruning operation.
+
+\subsection{Metadata and Verifiability}\label{subsec:metadados-verificabilidade}
+
+For each pruned block interval, the \textit{ledger} retains the metadata required to identify, verify, and reconstruct the removed data. These metadata form a pruning manifest that includes at least the following elements:
+
+\begin{table}[htbp]
+  \centering
+  \caption{Metadata recorded on the blockchain for verifying and recovering pruned data}
+  \label{tab:metadados-onchain}
+  \begin{tabular}{p{0.38\linewidth} p{0.52\linewidth}}
+  \toprule
+  \textbf{Metadata} & \textbf{Purpose} \\
+  \midrule
+  Block interval identifier &
+  Defines the historical block set associated with the pruning operation. \\
+
+  Cryptographic commitment of the original dataset $C(D)$ &
+  Allows verification of the integrity of the reconstructed set after recovery. \\
+
+  Coding parameters $k$ and $m$ &
+  Indicate the minimum number of fragments required for reconstruction and the adopted redundancy level. \\
+
+  Fragment identifiers &
+  Distinguish the fragments generated during the coding stage. \\
+
+  Providers responsible for the fragments &
+  Indicate which organizations or external locations hold each fragment. \\
+
+  Off-chain location references &
+  Enable the retrieval of fragments stored outside the blockchain. \\
+
+  Fragment hashes &
+  Allow verification of the integrity of individual recovered fragments. \\
+  \bottomrule
+  \end{tabular}
+\end{table}
+
+The cryptographic commitment of the original dataset allows verification that the reconstructed data correspond to the preserved block interval prior to pruning. Individual fragment commitments, in turn, allow corrupted, incomplete, or maliciously replaced fragments to be detected before or during recovery. The location and responsibility information associates each fragment with its external provider and with the organization responsible for its custody, enabling auditing and accountability in the event of unavailability.
+
+In this way, the \textit{blockchain} continues to serve as an anchor for integrity and auditability even after local removal of historical data. The immutability of the metadata recorded in the \textit{ledger} allows any authorized participant to verify the consistency of the available fragments and validate reconstruction of the pruned dataset.
+
+\subsection{Recovery of Pruned Data}\label{subsec:recuperacao-dados}
+
+When a node needs to recover previously pruned data, it begins by consulting the \textit{ledger} to locate the metadata associated with dataset $D$. Based on that information, the node identifies the providers responsible for the fragments and requests a minimum subset of at least $k$ valid fragments.
+
+Once the fragments are received, the node reconstructs $D$ according to the parameters of the \textit{erasure coding} scheme. The integrity of the reconstructed data is then verified by comparing the cryptographic commitment computed locally with the value $C(D)$ recorded in the \textit{ledger}.
+
+Formally, recovery of $D$ succeeds if:
+
+\begin{equation}
+\text{Recover}(D)=1 \iff \bigl(|F'|\geq k\bigr) \land \bigl(C(D') = C(D)\bigr)
+\end{equation}
+
+where $D'$ denotes the data reconstructed from the fragment subset $F'$.
+
+This formulation makes the recovery stage consistent with the adopted fragmentation mechanism. We therefore do not assume the existence of a single external location containing the complete data, but rather reconstruction from multiple distributed fragments.
+
+\subsection{Complementary Protocols}\label{subsec:protocolo-complementar}
+
+In addition to the core proposal, the architecture supports complementary governance protocols for dynamic network evolution. The first concerns the addition of new external providers. Whenever a node wishes to use a storage service that has not yet been registered, that provider must be submitted to the network for evaluation. Acceptance depends on approval according to the defined consensus policy and on the assignment of an initial trust score.
+
+The second mechanism concerns trust-score updates. Over time, incidents such as recurring outages, security failures, or data loss may justify revising a provider's evaluation. Thus, the reliability of external environments is not treated as a static value, but as an attribute subject to continuous reassessment. These mechanisms are not strictly required for operation of the core proposal, but they strengthen its adaptability and allow the storage policy to evolve according to the behavioral history of the providers used by the network.
+
+\section{Experiments}\label{sec:testes}
+
+This section presents the experimental evaluation of the proposal with the goal of analyzing its behavior under different configurations and measuring its effect on local peer storage. To this end, test scenarios were defined to vary the number of network participants, the volume of processed data, and the parameters used in the fragmentation and recovery stages. The experiments cover pruning-group formation, data fragmentation, fragment restoration, and local pruning. All experiments were conducted in a fully local environment, in which the network nodes ran on the same infrastructure. Therefore, the reported results do not capture effects associated with network latency among participants, such as communication delays, bandwidth variation, or instabilities typical of real distributed environments.
+
+The experiments were organized into two groups: (i) protocol-isolated experiments, focused mainly on \textit{erasure coding}, and (ii) experiments covering the entire proposal flow. In the isolated experiments, the parameters $k$ and $m$ and the data size were varied to evaluate protocol behavior independently. These experiments used the parameter sets (8,2), (6,4), and (5,5), and data sizes of 500 MB and 1 GB. In the experiments covering the full process, we adopted the intermediate configuration (6,4), which represents a balance between the number of original fragments and fault tolerance.
+
+The first experiment evaluated pruning-group formation to understand how different scenarios affect group creation. The experiments showed that protocol cost increases with the number of participating organizations, but remains predictable and stable. In the configuration where all organizations responded positively and the minimum threshold equaled the total number of members, the average on-chain group formation time was 12.6 s for 5 organizations, 23.6 s for 10 organizations, and 37.7 s for 15 organizations. This behavior indicates approximately linear growth in coordination cost, with most of the time concentrated in collecting responses from the organizations. These data correspond to the worst-case scenario, in which there is no parallelism among organizational responses.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+  \begin{axis}[
+      width=\columnwidth,
+      height=5.2cm,
+      xlabel={Number of organizations},
+      ylabel={Average time (s)},
+      ymin=0,
+      symbolic x coords={5,10,15},
+      xtick=data,
+      ymajorgrids=true,
+      grid style={dashed, gray!30},
+      mark=*,
+      line width=1pt,
+  ]
+  \addplot coordinates {
+      (5,12.6)
+      (10,23.6)
+      (15,37.7)
+  };
+  \end{axis}
+  \end{tikzpicture}
+  \caption{Average on-chain pruning-group formation time as a function of the number of participating organizations}
+  \label{fig:tempo-formacao-grupo}
+\end{figure}
+
+We then carried out specific fragmentation experiments, which confirmed that encoding time grows with dataset size but remains relatively low even in more demanding scenarios. For synthetic 500 MB files, processing time ranged from 1.2 s for configuration (8,2) to 1.4 s for (6,4) and 1.7 s for (5,5). For a 1 GB dataset, the observed times were 3.2 s, 6.0 s, and 6.3 s, respectively, for the same configurations. In general, configurations with lower redundancy, that is, with $k$ greater than $m$, showed better performance. This is due to fragment size being based on the value of $k$. As expected, increasing data volume also directly affected the time required to generate fragments.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+  \begin{axis}[
+      width=\columnwidth,
+      height=6.5cm,
+      ybar,
+      bar width=12pt,
+      ymin=0,
+      ylabel={Fragmentation time (s)},
+      xlabel={Dataset size},
+      symbolic x coords={500 MB, 1 GB},
+      xtick=data,
+      enlarge x limits=0.25,
+      ymajorgrids=true,
+      grid style={dashed, gray!30},
+      tick label style={font=\small},
+      label style={font=\small},
+      legend style={
+          at={(0.5,-0.25)},
+          anchor=north,
+          legend columns=3,
+          font=\small
+      },
+  ]
+
+    \addplot[fill=blue!60, bar shift=-20pt] coordinates {(500 MB,1.2) (1 GB,3.2)};
+    \addplot[fill=red!60, bar shift=0pt] coordinates {(500 MB,1.4) (1 GB,6.0)};
+    \addplot[fill=orange!70, bar shift=20pt] coordinates {(500 MB,1.7) (1 GB,6.3)};
+
+  \legend{{$k=8,m=2$}, {$k=6,m=4$}, {$k=5,m=5$}}
+
+  \end{axis}
+  \end{tikzpicture}
+  \caption{Fragmentation time for different dataset sizes and coding configurations}
+  \label{fig:tempo-fragmentacao}
+\end{figure}
+
+The isolated reconstruction experiments showed that data recovery succeeds with exactly $k$ fragments and systematically fails with $k-1$, as expected. For 500 MB datasets, reconstruction times were 0.44 s for configuration (8,2), 0.47 s for (6,4), and 0.53 s for (5,5). For a 1 GB dataset, the observed times were 0.994 s, 0.997 s, and 1.11 s, respectively, for the same configurations.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+  \begin{axis}[
+      width=\columnwidth,
+      height=6.5cm,
+      ybar,
+      bar width=12pt,
+      ymin=0,
+      ymax=1.3,
+      ylabel={Reconstruction time (s)},
+      xlabel={Dataset size},
+      symbolic x coords={500 MB, 1 GB},
+      xtick=data,
+      enlarge x limits=0.25,
+      ymajorgrids=true,
+      grid style={dashed, gray!30},
+      tick label style={font=\small},
+      label style={font=\small},
+      legend style={
+          at={(0.5,-0.25)},
+          anchor=north,
+          legend columns=3,
+          font=\small
+      },
+  ]
+
+    \addplot[fill=blue!60, bar shift=-20pt] coordinates {(500 MB,0.44) (1 GB,0.994)};
+    \addplot[fill=red!60, bar shift=0pt] coordinates {(500 MB,0.47) (1 GB,0.997)};
+    \addplot[fill=orange!70, bar shift=20pt] coordinates {(500 MB,0.53) (1 GB,1.11)};
+
+  \legend{{$k=8,m=2$}, {$k=6,m=4$}, {$k=5,m=5$}}
+
+  \end{axis}
+  \end{tikzpicture}
+  \caption{Isolated reconstruction time for different dataset sizes and coding configurations}
+  \label{fig:tempo-reconstrucao-isolada}
+\end{figure}
+
+For a broader analysis, we evaluated the complete reconstruction process, which comprises the following steps: (i) querying blockchain metadata to identify the fragments; (ii) downloading the off-chain stored data; and (iii) reconstructing the original data. Under configuration (6,4) and a 1 GB dataset, the average query time on the blockchain was 8 ms, while fragment download had an average time of 911 s. The reconstruction stage remained consistent with the isolated experiments, with an average of approximately 0.99 s. These results show that total recovery cost is predominantly concentrated in the transfer of external data, whereas the internal stages of the system have little impact on total time.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Breakdown of complete recovery time for a 1 GB dataset with configuration $k=6$ and $m=4$}
+  \label{tab:composicao-recuperacao}
+  \begin{tabular}{p{0.38\linewidth} r r}
+  \toprule
+  \textbf{Stage} & \textbf{Average time} & \textbf{Share} \\
+  \midrule
+  Querying metadata on the blockchain &
+  0.008 s &
+  0.001\% \\
+
+  Downloading off-chain fragments &
+  911 s &
+  99.89\% \\
+
+  Local data reconstruction &
+  0.99 s &
+  0.109\% \\
+  \midrule
+  \textbf{Total} &
+  \textbf{911.998 s} &
+  \textbf{100\%} \\
+  \bottomrule
+  \end{tabular}
+\end{table}
+
+As shown in Table~\ref{tab:composicao-recuperacao}, recovery time is dominated by the download of off-chain stored fragments, which accounts for approximately 99.89\% of total recovery time. By contrast, querying metadata on the blockchain and local data reconstruction contribute only marginally to total cost. This result indicates that, in the evaluated scenario, the main bottleneck lies in the transfer of external fragments rather than in internal query or decoding operations.
+
+This result makes the storage-latency trade-off explicit: the peer obtains substantial local storage reduction, but recovery becomes an on-demand operation whose latency is dominated by external fragment transfer. Thus, the proposed mechanism should be interpreted as an archival pruning strategy rather than as an optimization for frequent historical queries.
+
+After all protocol stages are completed, it is possible to evaluate the storage gain obtained through local pruning at each peer. In the scenario where the network held approximately 1 GB of data, defensive physical pruning released about 92.2\% of the space occupied on the peer. During this process, no data required for network configuration and operational continuity are removed. The initial blocks related to channel creation, channel configuration, and chaincode deployment are preserved, as are the final blocks that maintain the most recent network state after the pruned interval. In addition, headers of the pruned intermediate blocks are preserved locally. The remaining data belonging to the pruning interval are removed from the peer, fragmented through erasure coding, and stored on external servers.
+
+Another relevant metric is the actual storage gain. The gain reported above considers only the local reduction at the peer. However, if the peer participates in the pruning group, it must also store at least one fragment off-chain. Therefore, the actual gain corresponds to the space removed from the peer minus the space occupied by the fragment that the same peer now stores outside the blockchain. In this scenario, considering erasure coding with $k=6$ and $m=4$, that is, 10 fragments in total, and assuming that each peer stores only one fragment, the estimated actual gain decreases to approximately 80.07\%. This value may vary according to the number of organizations in the group and the distribution of fragments, since these factors directly influence the size and number of fragments stored by each peer.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Storage gain obtained through local pruning}
+  \label{tab:ganho-armazenamento}
+  \begin{tabular}{p{0.34\linewidth} p{0.18\linewidth} p{0.38\linewidth}}
+  \toprule
+  \textbf{Metric} & \textbf{Value} & \textbf{Comment} \\
+  \midrule
+  Local reduction at the peer &
+  92.2\% &
+  Represents the space directly released in the peer's local storage after removing the data. \\
+
+  Estimated actual gain &
+  80.07\% &
+  Assumes that the peer also stores one off-chain fragment, thus reducing the net gain obtained. \\
+  \bottomrule
+  \end{tabular}
+\end{table}
+
+Taken together, the results indicate that the proposed solution is viable from three perspectives. First, the coordination protocol exhibits predictable behavior as the number of organizations increases. Second, fragmentation, fragment lookup, and reconstruction have relatively low cost. Third, the largest storage benefit comes from the substantial reduction in the space occupied by the peer.
+
+\section{Critical Analysis of the Proposal}\label{subsec:analise-proposta}
+
+The proposal presented in this paper offers several advantages in the context of permissioned blockchain networks. First, it reduces the volume of historical data stored locally by each peer, which may lower storage barriers for participants with constrained local capacity. This is achieved through techniques such as \textit{erasure coding}, which fragments data and distributes the resulting parts among network participants while maintaining the redundancy required for recovery, and data pruning, which transfers previously local data to external storage and thereby reduces storage usage at the peer. These operations are carried out under consensus-based approval mechanisms so as to preserve coordinated control over pruning decisions and retain verifiability through registered metadata.
+
+An important aspect of the obtained results is that the local storage gain observed in this proposal is very close to that reported by related work in the literature. In particular, SASLedger~\cite{sun2021sasledger}, which also targets Hyperledger Fabric, reports a 93.3\% reduction in block-data storage at network nodes compared with the original Hyperledger Fabric, whereas the present proposal achieved an approximately 92.2\% local reduction in the evaluated scenario. This proximity suggests that, even with a distinct architecture based on collaborative pruning, erasure-coded fragmentation, and distributed \textit{off-chain} storage, it is possible to achieve storage efficiency comparable to specialized approaches in the same context.
+
+Another positive aspect is the flexibility in choosing and replacing storage environments through a trust-based mechanism that adjusts the entities and locations responsible for keeping data according to network-defined criteria. This can reduce concentration in a single storage provider, although it does not eliminate dependence on external storage availability. In addition, collaborative decision-making allows greater customization according to the profile of the network and its organizations.
+
+However, the proposal also has limitations. The central trade-off is between local storage reduction and recovery latency. Before pruning, historical blocks are immediately available at the peer, but each peer must store the full block history. After pruning, local storage decreases substantially, but access to pruned data becomes slower because it depends on external fragment availability, transfer time, and reconstruction. Therefore, the approach is most appropriate when historical data are retained mainly for auditability, compliance, or exceptional recovery, rather than for frequent low-latency queries. Furthermore, the use of coordination and approval mechanisms at different stages of the process, such as pruning-group formation and validation of storage locations, increases operational complexity and may amplify communication overhead as the number of participating organizations grows.
+
+\section{Conclusion}\label{sec:conclusao}
+
+This paper presented a strategy for reducing local ledger storage requirements in permissioned \textit{blockchain} networks through collaborative pruning, erasure-coded \textit{off-chain} storage, and verifiable metadata. The solution focuses on the storage dimension of scalability, especially in scenarios where data volume grows continuously and local storage resources are limited.
+
+The experiments carried out in this work were intended to evaluate the technical feasibility and operational behavior of the proposed approach in a controlled environment. For this purpose, we developed a functional prototype on top of Hyperledger Fabric, allowing us to investigate not only the correctness of the collaborative pruning flow, but also the cost of pruning-group formation, block export, Reed-Solomon fragmentation, off-chain storage, data reconstruction, and local storage reduction at peers. Although the experiments were conducted at limited scale and do not represent a production environment, they go beyond purely conceptual validation because they provide experimental evidence regarding the mechanism's feasibility and its main operational costs. Even so, analysis in large-scale scenarios, with more organizations, higher data volumes, and more intensive workloads, remains an opportunity for future work.
+
+Finally, another future research direction is the search for methods that reduce the communication overhead imposed by distributed storage protocols and consensus processes without harming network flexibility. More effective solutions in this area may involve improvements to \textit{off-chain} storage protocols. The goal is to preserve the system's coordination capability and its ability to adapt to different scenarios while improving storage efficiency and recovery performance.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
