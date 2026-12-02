@@ -1,0 +1,74 @@
+\usetikzlibrary{arrows.meta, positioning, calc}
+
+\begin{tikzpicture}[
+    scale=0.65,
+    transform shape,
+    % node distance=1cm and 0.5cm,
+    caixa/.style={
+        shape=rectangle,
+        rounded corners,
+        draw=black,
+        fill=white,
+        text=black,
+        align=center,
+        minimum height=1.5cm,
+    },
+    caixinha/.style={
+        caixa, 
+        text width=3cm
+    },
+    caixota/.style={
+        caixa, 
+        text width=5cm
+    },
+    seta/.style={
+        -Stealth,
+        thick,
+        draw=black
+    }
+]
+
+\node (estrategias) [caixinha]
+    {Estratégias de \\manutenção};
+\node (testes) [caixinha, below=1cm of estrategias]
+    {Testes e \\homologação};
+\node (implementacao) [caixinha, below=1cm of testes]
+    {Implementação};
+\node (refatoracao) [caixinha, below=1cm of implementacao]
+    {Refatoração de\\Bibliotecas Base};
+\node (inventario) [caixa, left=1cm of refatoracao]
+    {Revisão do inventário \\criptográfico};
+\node (capacitacao) [caixota, left=1cm of inventario]
+    {Capacitação, estudos e provas de conceito \\ com HSM atualizado};
+\node (upgrade) [caixota, above=1cm of capacitacao]
+    {Atualização de \textit{Hardware Security Module} (HSM)};
+\node (mapeamento) [caixota, above=1cm of upgrade]
+    {Mapeamento de pontos de Atenção/riscos nos serviços};
+\node (analise) [caixota,above=1cm of mapeamento]
+    {Análise de Impacto e Estudo sobre os algoritmos propostos};
+
+
+\draw[seta] (analise) -- (mapeamento);
+\draw[seta] (mapeamento) -- (upgrade);
+\draw[seta] (upgrade) -- (capacitacao);
+\draw[seta] (capacitacao) -- (inventario);
+\draw[seta] (inventario) -- (refatoracao);
+\draw[seta] (refatoracao) -- (implementacao);
+\draw[seta] (implementacao) -- (testes);
+\draw[seta] (testes) -- (estrategias);
+
+\draw[seta, rounded corners=10pt] (testes.west) -- (-4.6,-2.5) 
+    node[right] {} -- (inventario.north);
+
+\draw[seta, rounded corners=10pt] (estrategias.north) -- (0,1.25) 
+    node[right] {}-- (2.4,1.25) 
+    node[right] {}-- (2.4,0) 
+    node[right] {} -- (estrategias.east);
+    
+% \draw[seta, rounded corners=10pt] (estrategias.north) -- (0,1.25) 
+%     node[right] {}-- (-2.4,1.25) 
+%     node[right] {}-- (-2.4,0) 
+%     node[right] {} -- (estrategias.west);
+    
+    
+\end{tikzpicture}

@@ -1,0 +1,4 @@
+algorithm,n,warmup,keygen_mean_ms,keygen_p95_ms,sign_mean_ms,sign_p95_ms
+MLDSA_44,30,5,194.038,274.187,93.425,138.954
+MLDSA_65,30,5,192.116,301.773,98.971,150.843
+MLDSA_87,30,5,202.840,258.538,87.907,118.495

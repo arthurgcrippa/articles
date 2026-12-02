@@ -1,0 +1,90 @@
+\begin{thebibliography}{}
+
+\bibitem[Adkins and Schmieg 2026]{google-pqc-2029}
+Adkins, H. and Schmieg, S. (2026).
+\newblock {Quantum frontiers may be closer than they appear}.
+\newblock \url{https://blog.google/innovation-and-ai/technology/safety-security/cryptography-migration-timeline/}.
+\newblock [Accessed 21-05-2026].
+
+\bibitem[Alnahawi et~al. 2023]{crypto-agility1:2023/487}
+Alnahawi, N., Schmitt, N., Wiesmaier, A., Heinemann, A., and Grasmeyer, T. (2023).
+\newblock On the state of crypto-agility.
+\newblock Cryptology {ePrint} Archive, Paper 2023/487.
+
+\bibitem[Bernstein and Lange 2017]{bernstein2017post}
+Bernstein, D.~J. and Lange, T. (2017).
+\newblock Post-quantum cryptography.
+\newblock {\em Nature}, 549(7671):188--194.
+
+\bibitem[Brasil 2001]{mp2200-ICP-brasil}
+Brasil (2001).
+\newblock Medida provisória nº 2200-2, de 24 de agosto de 2001.
+\newblock {\em Diário Oficial [da] República Federativa do Brasil}.
+
+\bibitem[Housley et~al. 2008]{rfc5280}
+Housley, R., Polk, W., Turner, S., and Polk, T. (2008).
+\newblock {Internet X.509 Public Key Infrastructure Certificate and Certificate Revocation List (CRL) Profile}.
+\newblock RFC 5280.
+\newblock Internet Engineering Task Force (IETF).
+
+\bibitem[{Instituto Nacional de Tecnologia da Informação} 2024]{doc-icp-01}
+{Instituto Nacional de Tecnologia da Informação} (2024).
+\newblock gov.br.
+\newblock \url{https://www.gov.br/iti/pt-br/assuntos/legislacao/documentos-principais/Resolucao192_DOCICP01_compilada.pdf}.
+\newblock [Accessed 14-07-2025].
+
+\bibitem[Moody et~al. 2024]{moody2024transition}
+Moody, D., Perlner, R., Regenscheid, A., Robinson, A., and Cooper, D. (2024).
+\newblock Transition to post-quantum cryptography standards.
+\newblock Technical report, National Institute of Standards and Technology.
+
+\bibitem[{National Institute of Standards and Technology} 2022]{nist-sha1-transition-2022}
+{National Institute of Standards and Technology} (2022).
+\newblock {NIST Transitioning Away from SHA-1 for All Applications}.
+\newblock \url{https://csrc.nist.gov/news/2022/nist-transitioning-away-from-sha-1-for-all-apps}.
+\newblock [Accessed 13-05-2026].
+
+\bibitem[{National Institute of Standards and Technology} 2025]{nist-crypto-agility-2025}
+{National Institute of Standards and Technology} (2025).
+\newblock {Considerations for Achieving Crypto Agility: Strategies and Practices}.
+\newblock Cybersecurity White Paper CSWP 39, National Institute of Standards and Technology.
+
+\bibitem[Nelson 2011]{rfc6421-crypto-agility}
+Nelson, D.~B. (2011).
+\newblock {Crypto-Agility Requirements for Remote Authentication Dial-In User Service (RADIUS)}.
+\newblock RFC 6421.
+
+\bibitem[{NIST} 2024a]{nist-204}
+{NIST} (2024a).
+\newblock Module-lattice-based digital signature standard.
+\newblock \url{https://doi.org/10.6028/NIST.FIPS.204}.
+\newblock [Accessed 14-07-2025].
+
+\bibitem[{NIST} 2024b]{nist-203}
+{NIST} (2024b).
+\newblock Module-lattice-based key-encapsulation mechanism standard.
+\newblock \url{ https://doi.org/10.6028/NIST.FIPS.203}.
+\newblock [Accessed 14-07-2025].
+
+\bibitem[{NIST} 2024c]{nist-205}
+{NIST} (2024c).
+\newblock Stateless hash-based digital signature standard.
+\newblock \url{https://doi.org/10.6028/NIST.FIPS.205}.
+\newblock [Accessed 14-07-2025].
+
+\bibitem[Shor 1994]{shor}
+Shor, P. (1994).
+\newblock Algorithms for quantum computation: discrete logarithms and factoring.
+\newblock In {\em Proceedings 35th Annual Symposium on Foundations of Computer Science}, pages 124--134.
+
+\bibitem[Vakarjuk et~al. 2024]{smartcard-estonia}
+Vakarjuk, J., Snetkov, N., and Laud, P. (2024).
+\newblock Identifying obstacles of pqc migration in e-estonia.
+\newblock In {\em 2024 16th International Conference on Cyber Conflict: Over the Horizon (CyCon)}, pages 63--81.
+
+\bibitem[Weise 2001]{weise2001public}
+Weise, J. (2001).
+\newblock Public key infrastructure overview.
+\newblock {\em Sun BluePrints OnLine, August}, pages 1--27.
+
+\end{thebibliography}

@@ -1,0 +1,3 @@
+algorithm,n,warmup,keygen_mean_ms,keygen_p95_ms,sign_mean_ms,sign_p95_ms
+RSA_2048,30,5,832.285,1467.089,50.833,228.685
+RSA_4096,30,5,3716.116,6798.412,70.393,158.860

@@ -1,0 +1,356 @@
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[utf8]{inputenc}
+\usepackage[brazil]{babel}
+% \usepackage[latin1]{inputenc}  
+% \usepackage{todonotes}
+\usepackage[table]{xcolor}
+\usepackage{array}    
+% \usepackage{hyperref,xurl}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning}
+
+\tikzstyle{box} = [rectangle, rounded corners, minimum width=4cm, minimum height=1cm, text centered, draw=black, fill=gray!15]
+\tikzstyle{arrow} = [thick, ->, >=stealth]
+
+% \usepackage{biblatex} % Citations.
+
+\sloppy
+
+\title{Desafios Operacionais e Estratégias para Implantação de ICPs Pós-Quânticas em Escala Nacional}
+% Uma Análise do Impacto da Criptografia Pós-Quântica em Infraestruturas de Chaves Públicas em Ambiente Real
+
+% \author{Arthur G. C. Milanez\inst{1}, Victor L. de Souza\inst{1}, Giovani Pieri\inst{1}, Jean Martina\inst{1}}
+
+% \address{Departamento de Informática e Estatística -- Universidade Federal de Santa Catarina (UFSC)\\
+% Florianópolis -- SC -- Brazil\\
+% \email arthur.crippa@posgrad.ufsc.br, souza.victor@grad.ufsc.br, giovani.pieri@ufsc.br, jean.martina@ufsc.br}
+
+\author{}
+
+\address{}
+
+\begin{document} 
+
+\maketitle
+
+\begin{abstract}\label{abstract}
+This paper presents a technical and strategic case study on preparing a national regulated Public Key Infrastructure (PKI) for post-quantum digital signatures. The study discusses migration requirements, operational constraints, crypto-agility, revocation, timestamping, HSMs, smartcards, and regulatory compliance. It also evaluates the impact of replacing classical signatures with ML-DSA using approximate operational volumes from a real certificate chain and HSM benchmarks. The results indicate that the migration affects not only cryptographic algorithms, but also storage, network traffic, HSM throughput, interoperability, and governance. The paper contributes practical evidence and lessons for PKIs that need to plan post-quantum migration under continuity and compliance constraints.
+\end{abstract}   
+
+\begin{resumo} \label{resumo}
+Este artigo apresenta um estudo de caso técnico-estratégico sobre a preparação de uma Infraestrutura de Chaves Públicas (ICP) nacional e regulada para assinaturas digitais pós-quânticas. O estudo discute requisitos de migração, restrições operacionais, agilidade criptográfica, revogação, carimbo do tempo, HSMs, smartcards e conformidade normativa. Também avaliamos o impacto da substituição de assinaturas clássicas por ML-DSA a partir de volumes operacionais aproximados de uma cadeia real e de benchmarks em HSM. Os resultados indicam que a migração afeta não apenas os algoritmos criptográficos, mas também armazenamento, tráfego de rede, vazão de HSMs, interoperabilidade e governança. O trabalho contribui com evidências práticas e lições para ICPs que precisam planejar migrações pós-quânticas sob restrições de continuidade e conformidade.
+\end{resumo}
+  
+\section{Introdução} \label{sec:introducao}
+
+A Infraestrutura de Chaves Públicas (ICP) é um dos pilares para a segurança da informação em ambientes digitais, possibilitando a autenticidade, integridade e não repúdio de transações eletrônicas. No Brasil, a ICP-Brasil é responsável por garantir essa confiabilidade por meio de uma cadeia hierárquica de entidades certificadoras. No entanto, o advento da computação quântica impõe ameaças concretas aos algoritmos criptográficos atualmente utilizados por essa infraestrutura.
+
+A expectativa de que computadores quânticos sejam capazes de executar, em um tempo viável, algoritmos como o de Shor \cite{shor}, que quebra os principais esquemas de criptografia de chave pública, tem motivado uma corrida mundial pela padronização de algoritmos resistentes à computação quântica. A introdução de alternativas pós-quânticas em sistemas já estabelecidos, como a ICP-Brasil, representa um grande desafio, especialmente considerando os requisitos legais e operacionais.
+
+Este artigo apresenta uma análise prática dos desafios e das estratégias envolvidos na adaptação de uma infraestrutura de chaves públicas para suportar algoritmos criptográficos pós-quânticos, tomando a ICP-Brasil como estudo de caso. O trabalho busca contribuir com a comunidade ao documentar obstáculos técnicos, decisões de projeto e caminhos possíveis para modernizar cadeias de certificação em ambientes regulamentados.
+
+
+\section{Fundamentação Teórica}\label{sec:fundamentacao-teorica}
+Esta seção apresenta os conceitos fundamentais necessários para o entendimento do trabalho desenvolvido. São abordados os princípios de uma Infraestrutura de Chaves Públicas (ICP) e fundamentos de criptografia pós-quântica.
+  
+\subsection{Infraestrutura de Chaves Públicas (ICP)}\label{ICP}
+
+A infraestrutura de chaves públicas (ICP) é um conjunto de políticas, procedimentos e componentes tecnológicos destinados a gerenciar certificados digitais e chaves criptográficas. De acordo com Weise \cite{weise2001public}, trata-se de um conjunto de hardware, software e pessoas para manusear, armazenar e distribuir certificados digitais.
+
+A padronização dos certificados digitais utilizados na ICP é definida principalmente pela \textit{Request for Comments} (RFC) 5280, que estabelece o perfil dos certificados X.509 para a infraestrutura de chaves públicas na Internet~\cite{rfc5280}. Essa padronização permite que aplicações possam adotar uma base comum para implementar suas próprias infraestruturas, garantindo interoperabilidade e segurança. O papel da ICP é emitir, gerenciar, armazenar e revogar certificados digitais, garantindo a confiabilidade e segurança do sistema. Para isso, a ICP utiliza uma cadeia de confiança.
+
+\subsubsection{ICP-Brasil}\label{subsec:ICP-Brasil}
+
+A Medida Provisória nº 2.200-2~\cite{mp2200-ICP-brasil} instituiu a Infraestrutura de Chaves Públicas Brasileira – ICP-Brasil, uma cadeia hierárquica de confiança que viabiliza a emissão de certificados digitais para identificação virtual do cidadão e de empresas. O modelo brasileiro é o de certificação com raiz única. A AC-Raiz é a primeira autoridade da cadeia de certificação. Na ICP-Brasil, o ITI (Instituto Nacional de Tecnologia da Informação) é responsável pela AC-Raiz, que executa as políticas de certificados e as normas técnicas e operacionais aprovadas pelo Comitê Gestor da ICP-Brasil.
+Além disso, o ITI também é responsável por credenciar e descredenciar os demais participantes da cadeia, supervisionar e auditar os processos \cite{doc-icp-01}.
+
+\subsection{Criptografia Pós-Quântica}\label{subsec:cripto-pq}
+A criptografia pós-quântica é um campo da criptografia que estuda algoritmos resistentes às ameaças decorrentes da computação quântica. A principal motivação por trás dessa área é a existência de algoritmos quânticos, como o de Shor \cite{shor}, que comprometem a segurança dos esquemas criptográficos atualmente utilizados em larga escala, como RSA (Rivest-Shamir-Adleman) e DSA (Digital Signature Algorithm). 
+
+A criptografia pós-quântica busca soluções baseadas em problemas matemáticos difíceis, até mesmo para computadores quânticos, mantendo a compatibilidade com computadores clássicos. Por isso, é considerada a alternativa mais viável para modernizar os sistemas atuais. Nos últimos anos, diversas instituições de padronização, como o NIST (\textit{National Institute of Standards and Technology}), têm conduzido processos rigorosos de avaliação e seleção de algoritmos criptográficos pós-quânticos~\cite{bernstein2017post}.
+
+Os algoritmos pós-quânticos fundamentam-se em problemas matemáticos considerados intratáveis mesmo na presença de computadores quânticos. No processo de padronização conduzido pelo NIST, algoritmos dessas famílias foram avaliados, resultando na seleção e padronização de um conjunto de esquemas considerados seguros e eficientes. Entre os principais algoritmos padronizados, destacam-se ML-KEM (Kyber), ML-DSA (Dilithium) e SLH-DSA (SPHINCS+)~\cite{nist-203, nist-204, nist-205}.
+
+\section{Trabalhos Relacionados}
+
+O processo de padronização conduzido pelo NIST consolidou os primeiros algoritmos pós-quânticos recomendados para uso geral, incluindo ML-KEM, ML-DSA e SLH-DSA~\cite{nist-203,nist-204,nist-205}. Esses documentos definem as primitivas criptográficas e seus parâmetros, mas não descrevem, por si só, como infraestruturas de certificação digital já implantadas devem conduzir a migração. De forma complementar, o relatório de transição do NIST discute prazos e diretrizes gerais para a substituição de algoritmos clássicos vulneráveis a computadores quânticos~\cite{moody2024transition}.
+
+Outra linha de trabalhos discute agilidade criptográfica como requisito para sistemas capazes de substituir algoritmos e parâmetros com menor impacto operacional. Nelson~\cite{rfc6421-crypto-agility} trata esse conceito no contexto de protocolos de autenticação, enquanto Alnahawi et al.~\cite{crypto-agility1:2023/487} analisam o estado da arte em criptoagilidade e os desafios de sua adoção. O NIST também relaciona a dificuldade histórica de migração de SHA-1 à ausência de mecanismos adequados de interoperabilidade, compatibilidade e substituição coordenada de primitivas criptográficas~\cite{nist-sha1-transition-2022,nist-crypto-agility-2025}.
+
+Estudos recentes também analisam obstáculos específicos para a adoção de criptografia pós-quântica em ambientes governamentais e de identidade digital. Vakarjuk et al.~\cite{smartcard-estonia}, por exemplo, avaliam desafios da migração pós-quântica no ecossistema da Estônia, destacando limitações associadas a smartcards, requisitos regulatórios e compatibilidade com sistemas existentes. Esses aspectos são próximos aos enfrentados por PKIs nacionais, nas quais dispositivos de usuário, HSMs, políticas de certificação e aplicações legadas precisam evoluir de forma coordenada.
+
+Diferentemente desses trabalhos, este artigo analisa a preparação de uma PKI nacional regulada em contexto brasileiro real, considerando não apenas desempenho criptográfico, mas também HSMs, LCRs, ACTs, smartcards, conformidade normativa e continuidade operacional. A contribuição está no relato técnico-estratégico da migração no contexto da ICP-Brasil e na identificação de requisitos práticos para adoção de assinaturas pós-quânticas em uma infraestrutura nacional de certificação digital.
+  
+\section{Problemas e Requisitos}\label{sec:problemas-e-requisitos}
+
+Nos últimos anos, algoritmos criptográficos pós-quânticos (PQC) passaram de propostas acadêmicas para implementações amplamente disponíveis em bibliotecas criptográficas modernas, como versões recentes do OpenSSL e outras pilhas de software consolidadas. Apesar dessa maturidade crescente, a adoção prática desses algoritmos enfrenta desafios significativos em ambientes reais, especialmente devido à presença de sistemas legados. Muitas dessas aplicações operam sobre versões antigas de sistemas operacionais, linguagens de programação ou dependências que não oferecem suporte nativo a primitivas pós-quânticas. A atualização desses componentes nem sempre é trivial, podendo envolver riscos operacionais, incompatibilidades e altos custos de manutenção, o que cria uma barreira relevante para a migração efetiva rumo a um ecossistema criptográfico resistente a ataques quânticos.
+
+% A transição para novos padrões criptográficos historicamente tem se mostrado um processo lento e complexo, como evidenciado pelo caso do SHA-1. Mesmo após a demonstração prática de colisões e a recomendação de descontinuação por órgãos de padronização, a substituição desse algoritmo por alternativas mais seguras, como o SHA-256, levou anos para ser amplamente adotada. Ainda hoje, usos residuais de SHA-1 persistem em contextos específicos, em parte devido à necessidade de compatibilidade retroativa, interoperabilidade com sistemas legados e ausência de agilidade criptográfica em aplicações existentes~\cite{nist-sha1-transition-2022,nist-crypto-agility-2025}. 
+
+A migração de SHA-1 ilustra que a substituição de primitivas criptográficas em sistemas reais pode levar anos, especialmente quando há dependência de compatibilidade retroativa, interoperabilidade e sistemas legados~\cite{nist-sha1-transition-2022,nist-crypto-agility-2025}. Esse cenário evidencia que a adoção de algoritmos pós-quânticos tende a enfrentar desafios semelhantes, reforçando a necessidade de estratégias graduais e mecanismos de transição que permitam a convivência entre tecnologias antigas e novas por um período prolongado.
+
+Embora a experiência histórica indique que a adoção de novos padrões criptográficos tende a ocorrer de forma gradual, o cenário atual é marcado por um senso de urgência significativamente maior, impulsionado pelo risco de avanços na computação quântica e pelas recomendações de órgãos de padronização. O NIST emitiu alertas importantes sobre o tempo de vida restante de algoritmos clássicos, como o RSA. Em sua comunicação, a recomendação foi de que sistemas críticos que dependem de criptografia de chave pública devem considerar a migração para algoritmos resistentes à computação quântica com urgência. Isso tornou imprescindível o início dos testes com algoritmos pós-quânticos, ao mesmo tempo em que demanda cautela para não comprometer a interoperabilidade e a conformidade com padrões ainda em definição~\cite{moody2024transition}.
+
+\begin{table}[htb]
+  \renewcommand{\arraystretch}{1.3}
+  \centering
+  \rowcolors{2}{gray!15}{white}
+  \begin{tabular}{llcc}
+    \rowcolor{gray!30}
+    \textbf{Algoritmo} & \textbf{Segurança (bits)} & \textbf{Depreciado em} & \textbf{Proibido em} \\
+    RSA‑2048           & ~112 bits                 & 2030                     & 2035                   \\
+    ECDSA‑224          & ~112 bits                 & 2030                     & 2035                   \\
+    DH‑2048            & ~112 bits                 & 2030                     & 2035                   \\
+    ECDH‑224           & ~112 bits                 & 2030                     & 2035                   \\
+  \end{tabular}
+  \caption{Algoritmos clássicos com segurança de 112 bits que se tornarão vulneráveis à computação quântica~\cite{moody2024transition}}
+  \label{tab:nist-deprecated}
+\end{table}
+
+\subsection{Modelo de ameaça}
+
+O conceito de Harvest Now, Decrypt Later (HNDL) refere-se a uma estratégia de ataque na qual adversários coletam e armazenam grandes volumes de dados criptografados no presente, com o objetivo de descriptografá-los no futuro, quando recursos computacionais mais avançados se tornarem disponíveis. Dessa forma, mesmo que os dados estejam protegidos atualmente, informações sensíveis com longo tempo de sigilo, como registros governamentais, dados financeiros e comunicações estratégicas, podem estar expostas a uma quebra retroativa de confidencialidade. Esse cenário reforça a necessidade de adoção antecipada de mecanismos resistentes a ataques quânticos, especialmente em contextos em que a proteção da informação deve ser garantida por longos períodos.
+
+\subsection{Cenário de ruptura criptográfica}
+
+Caso ocorresse hoje uma ruptura criptográfica causada por computadores quânticos, o primeiro passo seria identificar quais componentes da infraestrutura sofreriam maior impacto. No contexto deste trabalho, por tratar de uma Infraestrutura de Chaves Públicas (ICP), os elementos mais críticos são as Autoridades Certificadoras (ACs), em especial a AC-Raiz, que representa a âncora de confiança de toda a cadeia. A partir dessa identificação, torna-se possível avaliar as estratégias disponíveis para resposta ao incidente e definir ações prioritárias de contenção e recuperação.
+
+Inicialmente, uma possível linha de ação consiste na contenção dos danos e na redução da superfície de ataque. Entre as medidas que podem ser consideradas nesse contexto, destacam-se a interrupção da emissão de novos certificados baseados em algoritmos clássicos, a redução do período de validade dos certificados ainda ativos e a exigência de revalidações mais frequentes. Tais abordagens têm como objetivo limitar o tempo de exposição a possíveis ataques e dificultar a exploração de chaves comprometidas.
+
+Após uma etapa inicial de contenção, uma das possíveis estratégias envolve o estabelecimento de uma nova cadeia de confiança baseada em algoritmos pós-quânticos. Esse processo poderia ser iniciado pela criação de uma nova AC-Raiz. Nesse cenário, a nova infraestrutura poderia operar de forma paralela à cadeia existente, permitindo uma transição gradual e controlada. No entanto, a adoção dessa abordagem traz desafios relevantes, especialmente relacionados à interoperabilidade, à gestão de confiança entre cadeias distintas e à complexidade operacional envolvida.
+
+\subsection{Continuidade operacional e interoperabilidade}
+
+A ausência de mecanismos de transição agrava significativamente o problema. Sem a possibilidade de coexistência entre algoritmos clássicos e pós-quânticos, torna-se necessário optar entre segurança e compatibilidade. Essa limitação força uma migração abrupta, aumentando consideravelmente o risco de falhas operacionais e a possibilidade de indisponibilidade de serviços críticos. Por esse motivo, abordagens híbridas são frequentemente apontadas como uma estratégia conservadora para viabilizar a transição, permitindo a convivência entre diferentes paradigmas criptográficos durante o período de adaptação.
+
+Apesar dessa vantagem, a adoção ampla de uma cadeia híbrida também introduz custos relevantes em uma PKI nacional regulada. Perfis de certificados precisam ser redefinidos, HSMs homologados, políticas de certificação atualizadas, aplicações adaptadas e testes de interoperabilidade repetidos para cada novo formato adotado. Considerando que atores relevantes da indústria, como o Google, passaram a tratar 2029 como marco de prontidão para migração para criptografia pós-quântica~\cite{google-pqc-2029}, uma implantação híbrida ampla seguida por uma segunda migração para uma cadeia exclusivamente pós-quântica pode não ser operacionalmente viável dentro desse horizonte. Assim, neste trabalho, a abordagem totalmente pós-quântica é priorizada como caminho de preparação direta da infraestrutura, enquanto mecanismos híbridos permanecem como alternativas pontuais para compatibilidade e fases controladas de transição.
+
+\subsection{Revogação e preservação temporal}
+Um desafio crítico no contexto de uma ruptura criptográfica está relacionado ao processo de revogação de certificados. Em um cenário em que algoritmos clássicos, como RSA, tornam-se vulneráveis, as próprias Listas de Certificados Revogados (LCRs), por serem assinadas por autoridades potencialmente comprometidas, deixam de ser confiáveis como fonte operacional de revogação. Isso compromete mecanismos tradicionais de gestão de confiança dentro da PKI e reforça a necessidade de preparação antecipada das autoridades responsáveis por revogação.
+
+Para mitigar esse problema, as Autoridades Certificadoras Raiz devem estar preparadas para operar, direta ou indiretamente, com algoritmos pós-quânticos, possibilitando a emissão de novas LCRs assinadas com primitivas resistentes a ataques quânticos. Listas históricas de revogação não devem ser reutilizadas diretamente como fonte de confiança operacional em um cenário de quebra criptográfica; sua preservação deve ser tratada como evidência temporal, não como mecanismo ativo de continuidade.
+
+Nesse contexto, o carimbo do tempo pós-quântico surge como mecanismo complementar. Uma Autoridade de Carimbo do Tempo (ACT) baseada em algoritmos pós-quânticos pode atestar que determinado certificado, assinatura ou documento existia antes de um marco temporal específico e não foi alterado desde então. Essa abordagem pode auxiliar na preservação de evidências e na transição de documentos assinados com algoritmos clássicos, mas não elimina a necessidade de migração completa para novos certificados, novas LCRs e cadeias de confiança resistentes a ataques quânticos.
+
+\subsection{Conformidade normativa}
+
+Um dos principais desafios enfrentados no processo de adaptação do Software de Gerenciamento de Certificados para o cenário pós-quântico foi o fato de o desenvolvimento ter se iniciado antes da finalização do processo de padronização dos algoritmos pós-quânticos realizado pelo NIST. Na época, diversos esquemas estavam em fase de avaliação, e ainda não havia uma definição clara sobre quais algoritmos seriam recomendados para uso em aplicações reais. Essa incerteza exigiu que o projeto fosse conduzido com flexibilidade, prevendo alterações futuras na escolha das primitivas criptográficas, interfaces e parâmetros de segurança.
+
+No contexto da ICP-Brasil, a situação se mostra ainda mais delicada. A infraestrutura nacional segue um modelo altamente regulado, com normas técnicas e políticas de certificação rígidas, definidas por documentos como a DOC-ICP-01 e suas complementares. Qualquer modificação no formato dos certificados digitais, nos algoritmos utilizados ou nos processos de emissão e validação deve respeitar essas diretrizes e, em muitos casos, depende de alterações formais nas regras da cadeia. 
+
+Assim, a combinação entre padronizações ainda em evolução, alertas de descontinuidade de algoritmos tradicionais e o ambiente restritivo da ICP-Brasil impôs um cenário de transição particularmente complexo. O desenvolvimento do SGC-PQ, portanto, precisou considerar não apenas os aspectos técnicos da substituição criptográfica, mas também estratégias para garantir compatibilidade, conformidade e flexibilidade para futuras mudanças normativas.
+
+\subsection{Dispositivos criptográficos}
+
+Uma Infraestrutura de Chaves Públicas (ICP) é composta por diversos componentes responsáveis por garantir a segurança e a confiabilidade da cadeia de certificação, dentre os quais os mecanismos de autenticação possuem papel central no controle de acesso às Autoridades Certificadoras (ACs) e na operação de sistemas críticos. Atualmente, muitas ICPs utilizam smartcards para autenticação de operadores, porém esses dispositivos apresentam limitações relevantes no contexto da transição para criptografia pós-quântica. Em geral, são tecnologias legadas com baixa capacidade de processamento e memória restrita, dificultando o suporte a algoritmos pós-quânticos, cujas chaves e assinaturas possuem dimensões significativamente maiores. Além disso, a ausência de padronização histórica resultou em um ecossistema heterogêneo, no qual diferentes fabricantes utilizam interfaces e softwares proprietários, ampliando desafios de integração, manutenção e interoperabilidade.
+
+Nesse cenário, surge o desafio de garantir a autenticidade das entidades em cadeias de certificação híbridas, nas quais algoritmos clássicos e pós-quânticos coexistem simultaneamente. Paralelamente, observa-se uma tendência de substituição dos smartcards por dispositivos criptográficos mais modernos, como tokens USB e HSMs compactos, que oferecem maior capacidade computacional, melhor suporte a novos algoritmos e maior flexibilidade de integração. Essa evolução tecnológica pode representar um elemento importante para viabilizar a adoção gradual de mecanismos pós-quânticos em infraestruturas de certificação digital.
+
+\subsection{Escolha de algoritmos e agilidade criptográfica}
+
+A escolha dos algoritmos criptográficos a serem adotados em uma ICP pós-quântica representa um dos principais desafios da transição. Diferentemente dos algoritmos clássicos, como RSA e ECC, que possuem décadas de análise e validação, os algoritmos pós-quânticos ainda são relativamente recentes e continuam sendo objeto de estudo pela comunidade científica. Durante o processo de padronização conduzido pelo NIST, diversos algoritmos candidatos foram propostos e posteriormente descartados após a identificação de vulnerabilidades. Esse histórico reforça a necessidade de cautela na adoção de novos esquemas criptográficos, especialmente em infraestruturas críticas como as ICPs.
+
+A escolha de um algoritmo envolve uma série de trade-offs, incluindo o tamanho das chaves e assinaturas, o desempenho computacional e a viabilidade de implementação em diferentes ambientes. Algoritmos com melhor desempenho podem apresentar tamanhos maiores, impactando diretamente o armazenamento e a transmissão de certificados, enquanto alternativas mais conservadoras podem impor custos computacionais mais elevados.
+
+Do ponto de vista normativo, a adoção de novos algoritmos depende da atualização de políticas, normas e regulamentações. No caso da ICP-Brasil, isso implica a revisão de documentos oficiais e a definição de novos requisitos técnicos, o que pode ser um processo lento e complexo.
+
+Outro aspecto crítico a ser considerado é o longo ciclo de vida dos certificados digitais, especialmente em níveis superiores da cadeia, como certificados de Autoridades Certificadoras raiz, que podem ter validade de até uma década. A substituição ou revogação desses certificados é um processo complexo e sensível, o que reforça a importância de uma escolha criteriosa dos algoritmos a serem adotados desde as fases iniciais da migração.
+
+\section{Metodologia}
+
+Este trabalho adota uma metodologia de estudo de caso técnico em uma infraestrutura de certificação digital nacional e regulada. O objeto de análise é o processo de preparação do Sistema de Gerência de Certificados (SGC), utilizado no contexto da ICP-Brasil, para suportar algoritmos de assinatura pós-quânticos. A abordagem combina análise documental, inventário criptográfico, provas de conceito, integração com componentes criptográficos e avaliação comparativa de impactos sobre artefatos e processos de uma PKI.
+
+\subsection{Objeto de estudo e escopo}
+
+O estudo concentra-se nos componentes do SGC relacionados ao ciclo de vida de certificados digitais, incluindo geração e armazenamento de chaves, emissão, assinatura, validação e revogação. O escopo inicial foi limitado a algoritmos de assinatura digital, pois afetam diretamente certificados X.509, LCRs, cadeias de certificação, documentos assinados e operações realizadas por ACs. Mecanismos de encapsulamento de chaves e estratégias híbridas são discutidos como requisitos de transição, mas não constituem o foco experimental desta etapa.
+
+% \subsection{Inventário criptográfico e análise de dependências}
+
+% A primeira etapa consistiu no mapeamento dos algoritmos atualmente utilizados, dos pontos do código dependentes de primitivas criptográficas e dos componentes externos envolvidos nas operações sensíveis. Essa análise incluiu bibliotecas criptográficas, HSMs, módulos de emissão e validação, rotinas de revogação e mecanismos de autenticação de operadores. O inventário foi utilizado para identificar dependências críticas, priorizar funcionalidades e avaliar quais alterações poderiam ser realizadas em paralelo, como atualização de firmware e software de HSMs.
+
+\section{Estratégia de Migração no SGC}\label{sec:estrategias}
+
+
+A estratégia de migração estudada para aplicação na ICP-Brasil partiu do princípio da agilidade criptográfica~\cite{rfc6421-crypto-agility}. Este conceito, definido como a capacidade de um sistema substituir algoritmos criptográficos com impacto reduzido, orientou as fases do projeto. Embora os diálogos sobre a ameaça quântica à soberania digital do país tenham sido iniciados previamente junto ao órgão gestor, o projeto de adaptação teve seu início formal em 2024. Nessa etapa, o entendimento da ameaça já estava consolidado entre as partes interessadas, fruto de um esforço prévio de conscientização.
+
+A abordagem metodológica adotada combinou o caráter exploratório da pesquisa universitária com as necessidades pragmáticas de um sistema em produção. O processo foi estruturado em fases sequenciais e iterativas, conforme detalhado a seguir.
+
+\subsection{Fase 1: Pesquisa, análise e capacitação}
+
+O marco inicial do projeto foi dedicado ao estudo dos algoritmos PQC. Foram conduzidas provas de conceito isoladas, desvinculadas inicialmente da complexidade dos SGCs, com o objetivo de compreender as características operacionais, as particularidades de implementação e levantar métricas de desempenho preliminares dos novos algoritmos criptográficos. Paralelamente, esta fase foi crucial para a capacitação técnica da equipe de desenvolvimento, que adquiriu experiência na manipulação de bibliotecas PQC como \urldef{\myurl}\url{https://www.bouncycastle.org/}
+Bouncy Castle\footnote{\myurl} e \urldef{\myurl}\url{https://openquantumsafe.org/}
+Open Quantum Safe (OQS)\footnote{\myurl}.
+
+\subsection{Fase 2: Análise de dependências e inventário criptográfico}
+
+Uma análise sistêmica identificou os pontos de maior impacto da migração. Considerando que os SGCs utilizam \textit{Hardware Security Modules} (HSMs) para armazenamento seguro e operações criptográficas, a atualização destes módulos surgiu como um pré-requisito crítico. Essa tarefa foi priorizada por ser uma dependência externa que poderia ser executada em paralelo com a reestruturação do código. Para viabilizar o desenvolvimento, o fornecedor do hardware (\urldef{\myurl}\url{https://kryptus.com/}Kryptus\footnote{\myurl}) disponibilizou uma versão beta do firmware e do software, permitindo o início imediato dos trabalhos. Essa etapa foi seguida da capacitação da equipe para operar o HSM com o algoritmo de assinatura Dilithium, garantindo autonomia para a realização de testes e pilotos.
+
+Concluída a análise de dependências, foi realizado um inventário criptográfico, mapeando todos os algoritmos em uso e os respectivos trechos de código impactados. Neste ponto, foram estabelecidas duas restrições de escopo fundamentais: priorizar a migração de algoritmos de assinatura digital e desconsiderar, nesta etapa, implementações híbridas que combinam criptografia clássica e pós-quântica. Essa delimitação permitiu concentrar os esforços iniciais na abordagem totalmente pós-quântica e nos componentes mais diretamente afetados pela emissão e validação de certificados.
+    
+Com base neste inventário, a equipe de coordenação priorizou as funcionalidades a serem migradas, utilizando como critérios o valor de negócio, o risco associado e a complexidade técnica da implementação.
+
+\subsection{Fase 3: Implementação, integração e validação}
+
+Nesta fase, as bibliotecas criptográficas internas foram atualizadas para incorporar os novos algoritmos disponibilizados pelo HSM e pelas bibliotecas de software. A atualização das dependências nos módulos do sistema resultou em quebras de compatibilidade, que foram identificadas e corrigidas durante os ciclos de homologação interna.
+Seguindo a ordem de priorização definida, iniciou-se a modificação dos módulos para gerenciar todo o ciclo de vida de certificados pós-quânticos. Os componentes exigiram alterações coordenadas para manter a consistência do sistema. Os desafios de compatibilidade foram recorrentes, demandando um esforço contínuo de integração e teste.
+
+\subsection{Fase 4: Ciclo de agilidade criptográfica}
+
+A conclusão do processo de padronização do NIST, com a publicação dos padrões FIPS 203, 204 e 205, impôs a necessidade de um novo ciclo iterativo. Este ciclo, ilustrado no fluxograma \ref{fig:fluxo_pqc_a4}, compreende a atualização dos artefatos de hardware e software para as versões estáveis que implementam os algoritmos padronizados. Em seguida, o processo de revisão do inventário criptográfico, refatoração de bibliotecas e implementação foi reiniciado, reforçando a importância da agilidade criptográfica como pilar estratégico do projeto. A experiência prévia com substituição de algoritmos, embora de menor impacto, forneceu uma base de código que facilita essa evolução, ainda que a migração para PQC apresente desafios de segurança, integração e desempenho.
+
+\begin{figure}[h]
+    \centering
+    \input{../images/fluxograma-estrategia}
+    \caption{Fluxograma de estratégia para migração pós-quântica.}
+    \label{fig:fluxo_pqc_a4}
+\end{figure}
+
+\section{Avaliação de Impacto}
+
+Esta seção avalia o impacto da substituição de algoritmos clássicos por assinaturas pós-quânticas em uma cadeia de certificação real. A análise considera dois eixos: o aumento no tamanho dos artefatos criptográficos e o impacto operacional observado a partir de volumes reais de certificados e assinaturas. Os dados operacionais apresentados são agregados e foram extraídos de registros internos da infraestrutura analisada; por restrições de confidencialidade, não são divulgados identificadores de entidades, detalhes de configuração ou séries completas. Para preservar a confidencialidade da operação, os volumes da cadeia real são apresentados de forma aproximada, com arredondamentos que preservam a ordem de grandeza e permitem avaliar o impacto técnico sem expor valores exatos.
+
+\subsection{Impacto no tamanho dos artefatos}
+
+A atualização de uma Infraestrutura de Chaves Públicas (ICP) para um cenário pós-quântico demanda um estudo abrangente não apenas do ponto de vista lógico, mas também das implicações físicas e operacionais decorrentes da adoção de novos algoritmos. Neste trabalho, foram realizados testes comparativos entre algoritmos clássicos (RSA) e pós-quânticos (ML-DSA), considerando artefatos diretamente afetados por uma cadeia de certificação: assinaturas, chaves públicas e certificados. Para ML-DSA, os tamanhos de chaves públicas e assinaturas seguem os parâmetros definidos na FIPS 204~\cite{nist-204}; os tamanhos de certificados X.509 dependem do perfil, extensões e codificação utilizados, e por isso foram medidos em certificados de teste com perfil compatível com o cenário analisado.
+
+\begin{table}[htb]
+\renewcommand{\arraystretch}{1.3}
+\centering
+\rowcolors{2}{gray!15}{white}
+\begin{tabular}{lccc}
+\rowcolor{gray!30}
+\textbf{Algoritmo} & \textbf{Assinatura} & \textbf{Chave pública} & \textbf{Certificado} \\
+RSA-2048 & 0,25 KB & 451 B & 1,3 KB \\
+RSA-3072 & 0,38 KB & 625 B & 1,7 KB \\
+RSA-15360 & 1,88 KB & 2,7 KB & 5,7 KB \\
+ML-DSA-44 & 2,42 KB & 1,31 KB & 5,6 KB \\
+ML-DSA-65 & 3,31 KB & 1,95 KB & 7,6 KB \\
+ML-DSA-87 & 4,63 KB & 2,59 KB & 11,0 KB \\
+\end{tabular}
+\caption{Tamanho de assinaturas, chaves públicas e certificados em algoritmos clássicos e pós-quânticos~\cite{nist-204}}
+\label{tab:tamanho-artefatos}
+\end{table}
+
+Os resultados da Tabela~\ref{tab:tamanho-artefatos} indicam que, no nível 1 de segurança, a substituição de RSA-2048 por ML-DSA-44 aumenta o tamanho da assinatura de aproximadamente 0,25 KB para 2,42 KB, ou cerca de 9,7 vezes. O tamanho do certificado passa de cerca de 1,3 KB para 5,6 KB, crescimento de aproximadamente 4,3 vezes. Esse aumento é administrável para operações isoladas, mas torna-se relevante em uma infraestrutura nacional, na qual certificados e assinaturas são produzidos, armazenados, transmitidos e verificados em escala.
+
+\subsection{Impacto em uma cadeia real}
+
+Os registros operacionais analisados mostram uma infraestrutura com volume acumulado da ordem de dezenas de milhões de certificados e centenas de milhões de assinaturas. Para preservar a confidencialidade da cadeia analisada, os valores são apresentados de forma aproximada na Tabela~\ref{tab:volumes-reais}. Ainda assim, os números permitem observar a escala do problema: em um único ano recente, a infraestrutura produziu dezenas de milhões de certificados e mais de duzentos milhões de assinaturas, com picos diários superiores a um milhão de operações de assinatura.
+
+\begin{table}[htb]
+\renewcommand{\arraystretch}{1.3}
+\centering
+\rowcolors{2}{gray!15}{white}
+\begin{tabular}{lr}
+\rowcolor{gray!30}
+\textbf{Métrica operacional} & \textbf{Valor aproximado} \\
+Certificados gerados & $\approx$ 57 milhões \\
+Certificados válidos & $\approx$ 26 milhões \\
+Assinaturas realizadas & $\approx$ 467 milhões \\
+Certificados gerados em um ano recente & $\approx$ 24 milhões \\
+Assinaturas realizadas em um ano recente & $\approx$ 214 milhões \\
+Maior volume mensal de certificados & $\approx$ 2,2 milhões \\
+Maior volume mensal de assinaturas & $\approx$ 21 milhões \\
+Maior volume diário de certificados & $\approx$ 130 mil \\
+Maior volume diário de assinaturas & $\approx$ 1,3 milhão \\
+\end{tabular}
+\caption{Volumes agregados aproximados observados na cadeia real analisada}
+\label{tab:volumes-reais}
+\end{table}
+
+Com base nesses volumes, a diferença de tamanho dos artefatos deixa de ser irrelevante. A Tabela~\ref{tab:armazenamento} estima o impacto em armazenamento considerando RSA-2048 como referência clássica e ML-DSA-44 como alternativa pós-quântica de menor parâmetro. A projeção considera apenas o tamanho dos certificados e assinaturas, sem incluir metadados de banco de dados, índices, logs, replicação, backups ou estruturas auxiliares. Portanto, os valores devem ser interpretados como uma estimativa conservadora do impacto mínimo sobre dados armazenados e trafegados.
+
+\begin{table}[htb]
+\renewcommand{\arraystretch}{1.3}
+\centering
+\rowcolors{2}{gray!15}{white}
+\begin{tabular}{lccc}
+\rowcolor{gray!30}
+\textbf{Cenário} & \textbf{RSA-2048} & \textbf{ML-DSA-44} & \textbf{Aumento} \\
+Certificados em um ano recente & $\approx$ 31 GB & $\approx$ 134 GB & 4,3x \\
+Certificados acumulados & $\approx$ 74 GB & $\approx$ 319 GB & 4,3x \\
+Assinaturas em um ano recente & $\approx$ 54 GB & $\approx$ 520 GB & 9,7x \\
+Assinaturas acumuladas & $\approx$ 117 GB & $\approx$ 1,1 TB & 9,7x \\
+\end{tabular}
+\caption{Estimativa aproximada de armazenamento para certificados e assinaturas}
+\label{tab:armazenamento}
+\end{table}
+
+A projeção mostra que certificados gerados em um ano recente passariam de aproximadamente 31 GB para 134 GB caso fossem emitidos com ML-DSA-44. No acumulado da cadeia analisada, o volume associado apenas a certificados passaria de aproximadamente 74 GB para 319 GB. O impacto é ainda mais expressivo quando se consideram assinaturas armazenadas ou transmitidas de forma independente: o volume anual passaria de aproximadamente 54 GB para 520 GB, enquanto o acumulado sairia de aproximadamente 117 GB para cerca de 1,1 TB. Assim, a principal preocupação não é apenas o tamanho de um certificado individual, mas o efeito acumulado sobre armazenamento, transmissão, replicação e processamento em sistemas de alto volume.
+
+\subsection{Desempenho em HSM}
+
+Além do tamanho dos artefatos, o desempenho em HSM é um ponto crítico para uma ICP, pois autoridades certificadoras dependem de hardware criptográfico para operações sensíveis. Foram executados benchmarks de assinatura e geração de chaves em HSM com RSA-2048, RSA-3072, RSA-4096 e os parâmetros ML-DSA-44, ML-DSA-65 e ML-DSA-87. Foram realizadas 1000 operações por parâmetro. A Tabela~\ref{tab:hsm-assinatura} apresenta a média e o percentil 95 do tempo de assinatura.
+
+\begin{table}[htb]
+\renewcommand{\arraystretch}{1.3}
+\centering
+\rowcolors{2}{gray!15}{white}
+\begin{tabular}{lcc}
+\rowcolor{gray!30}
+\textbf{Algoritmo} & \textbf{Média} & \textbf{P95} \\
+RSA-2048  & 5,5 ms & 6,2 ms \\
+RSA-3072  & 14,6 ms & 16,57 ms \\
+RSA-4096  & 11,2 ms & 12,78 ms \\
+ML-DSA-44 & 54,9 ms & 68,9 ms \\
+ML-DSA-65 & 57,9 ms & 74,5 ms \\
+ML-DSA-87 & 58,0 ms & 78,6 ms \\
+\end{tabular}
+\caption{Tempo de assinatura em HSM para algoritmos clássicos e pós-quânticos}
+\label{tab:hsm-assinatura}
+\end{table}
+
+Os resultados indicam que ML-DSA apresenta tempo médio de assinatura aproximadamente 9,3 a 9,8 vezes maior que RSA-2048 e aproximadamente 4,9 a 5,2 vezes maior que RSA-4096 no HSM avaliado. Em termos de vazão teórica sequencial, RSA-2048 alcançaria cerca de 169 assinaturas por segundo, enquanto ML-DSA operaria em torno de 17 a 18 assinaturas por segundo. Embora a operação real de uma ICP possa distribuir carga entre múltiplos HSMs, filas e serviços, essa diferença mostra que o gargalo de implantação não está apenas no tamanho dos certificados, mas também na capacidade de assinatura em hardware certificado.
+
+A geração de chaves apresenta comportamento diferente, conforme mostrado na Tabela~\ref{tab:hsm-chave}. No HSM avaliado, ML-DSA gerou pares de chaves em tempo médio entre 126,8 ms e 141,9 ms, enquanto RSA-2048 apresentou média de 782,6 ms e RSA-4096 apresentou média de 3920,7 ms. Assim, embora ML-DSA aumente o tempo de assinatura, a geração de chaves foi aproximadamente 5,5 a 6,2 vezes mais rápida que RSA-2048 e cerca de 27,6 a 30,9 vezes mais rápida que RSA-4096.
+
+\begin{table}[htb]
+\renewcommand{\arraystretch}{1.3}
+\centering
+\rowcolors{2}{gray!15}{white}
+\begin{tabular}{lcc}
+\rowcolor{gray!30}
+\textbf{Algoritmo} & \textbf{Média} & \textbf{P95} \\
+RSA-2048  & 782,6 ms & 1350,6 ms \\
+RSA-3072  & 1695,8 ms & 3315,0 ms \\
+RSA-4096  & 3920,7 ms & 8017,221 ms \\
+ML-DSA-44 & 126,8 ms & 165,2 ms \\
+ML-DSA-65 & 132,9 ms & 173,9 ms \\
+ML-DSA-87 & 141,9 ms & 194,9 ms \\
+\end{tabular}
+\caption{Tempo de geração de chaves em HSM para algoritmos clássicos e pós-quânticos}
+\label{tab:hsm-chave}
+\end{table}
+
+Quando esses tempos são comparados com os volumes aproximados da Tabela~\ref{tab:volumes-reais}, observa-se que um pico diário da ordem de 1,3 milhão de assinaturas equivale a uma média de aproximadamente 15 assinaturas por segundo se distribuído ao longo de 24 horas, ou cerca de 45 assinaturas por segundo em uma janela operacional de 8 horas. Esse valor fica acima da vazão sequencial estimada para um único HSM executando ML-DSA, indicando a necessidade de paralelismo, balanceamento de carga, dimensionamento de filas ou expansão do parque de HSMs em cenários de assinatura concentrada. Para emissão de certificados, um pico diário da ordem de 130 mil certificados equivale a cerca de 1,5 emissão por segundo em 24 horas, ou 4,5 emissões por segundo em 8 horas, valor mais administrável, mas ainda dependente de cerimônias, políticas de emissão e geração de chaves.
+
+\subsection{Discussão}
+
+Os resultados reforçam que a migração para assinaturas pós-quânticas também deve ser tratada como um problema de engenharia de infraestrutura. O aumento de tamanho dos artefatos impacta armazenamento, repositórios, tráfego e compatibilidade de aplicações. O desempenho em HSM, por sua vez, afeta a capacidade de emissão e assinatura em períodos de pico. Em uma cadeia com centenas de milhões de assinaturas acumuladas e dezenas de milhões de certificados emitidos, diferenças aparentemente pequenas por operação tornam-se relevantes em escala.
+
+Por fim, os mecanismos de autenticação atualmente utilizados, como tokens criptográficos e smartcards, podem não suportar algoritmos pós-quânticos sem atualização ou substituição. O custo associado à adaptação desses dispositivos envolve aquisição de novos equipamentos, testes, certificações e integração com sistemas existentes. Assim, a transição exige coordenação entre múltiplos atores e planejamento cuidadoso, especialmente em uma PKI nacional regulada, na qual desempenho, conformidade e interoperabilidade precisam evoluir de forma conjunta.
+
+
+\section{Trabalhos Futuros}\label{sec:trabalhos-futuros}
+
+Como trabalhos futuros, pretende-se aprofundar os testes de interoperabilidade de uma cadeia de certificação totalmente pós-quântica com os componentes do ecossistema da ICP-Brasil. Embora bibliotecas criptográficas recentes já ofereçam suporte a algoritmos como ML-DSA, ainda é necessário avaliar a compatibilidade desses certificados com validadores, assinadores, leitores de certificado, aplicações governamentais e padrões amplamente utilizados, como X.509, CMS, OCSP e TLS.
+
+Outro eixo relevante envolve estudos aprofundados sobre revogação e preservação temporal em um cenário pós-quântico. Trabalhos futuros devem avaliar o impacto de assinaturas pós-quânticas em LCRs e respostas OCSP, bem como o uso de Autoridades de Carimbo do Tempo pós-quânticas para preservar evidências associadas a documentos e certificados emitidos antes da migração completa. Essa linha é especialmente importante para garantir continuidade jurídica e operacional durante a substituição gradual das cadeias clássicas.
+
+Por fim, pretende-se investigar a adequação normativa e operacional da ICP-Brasil para certificados pós-quânticos, incluindo perfis de certificado, políticas de certificação, requisitos de auditoria e dispositivos criptográficos utilizados por operadores e usuários finais. Nesse contexto, a coexistência entre cadeias clássicas legadas e novas cadeias pós-quânticas deve ser analisada como problema de governança e interoperabilidade, sem depender necessariamente da adoção ampla de certificados híbridos.
+
+\section{Conclusão}\label{sec:conclusão}
+
+Este artigo apresentou um estudo de caso técnico-estratégico sobre a preparação do Sistema de Gerência de Certificados (SGC), utilizado no contexto da ICP-Brasil, para a adoção de assinaturas pós-quânticas. A partir da análise de uma PKI nacional regulada, mostramos que a transição para criptografia pós-quântica não pode ser tratada apenas como substituição por novos algoritmos. A migração afeta certificados, LCRs, HSMs, dispositivos criptográficos, políticas de certificação, processos de homologação e aplicações que dependem da cadeia de confiança. O desenvolvimento começou antes da padronização final dos algoritmos pós-quânticos, exigindo decisões baseadas em versões ainda em análise. Além disso, limitações legais da ICP-Brasil, padrões fixos de certificado e infraestrutura legada dificultam a adoção de novas abordagens criptográficas, especialmente no que diz respeito ao tamanho das chaves e ao desempenho dos algoritmos.
+
+Os principais desafios identificados estão associados à operação da infraestrutura, e não apenas às propriedades matemáticas dos algoritmos. HSMs precisam oferecer suporte estável e homologável aos novos algoritmos; serviços de carimbo do tempo podem ser utilizados para preservar confiança e validade temporal em cenários de ruptura criptográfica; smartcards e tokens podem impor limitações de armazenamento e processamento; e normas técnicas precisam evoluir para permitir novos perfis de certificados e procedimentos de auditoria.
+
+Como contribuição, este trabalho documenta requisitos, decisões de escopo e impactos práticos envolvidos na preparação de uma PKI nacional regulada para assinaturas pós-quânticas. Ao discutir o caso do SGC/ICP-Brasil, o artigo oferece subsídios para outras infraestruturas de certificação digital que precisem planejar migrações pós-quânticas sob restrições de continuidade operacional, interoperabilidade e conformidade normativa.
+
+\bibliographystyle{sbc}
+\bibliography{sbc-template}
+
+\end{document}
